@@ -1,0 +1,5 @@
+{
+  "id": "name",
+  "columns": ["name", "version", "repo", "package", "allowed"],
+  "filters": ["repo"]
+}

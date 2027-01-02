@@ -53,6 +53,7 @@ branch protection.
 
 The config's fields are in one place, [its schema](templates/config.schema). What the tool does is in the tool: `--help`
 for a command, and `git-cicd docs <directory>` for documents of its commands, the rules that decide a job, a report's
-outcomes and notes, and how each host fact is read. All of it is on the
+outcomes and notes, and how each host fact is read. `git-cicd state <directory>` writes this repository's settings, jobs
+and policy for [the state site](../git-docs/docs/state.md). All of it is on the
 [documentation site](https://github.com/mangimangi/git-tools#documentation), which [git-docs](../git-docs/README.md) makes. Releases are in [CHANGELOG.md](CHANGELOG.md).
 [AGENTS.md](../AGENTS.md) says how to work on git-cicd itself.

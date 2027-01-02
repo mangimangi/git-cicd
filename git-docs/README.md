@@ -9,6 +9,7 @@ git-docs renders them, runs the commands, and lays it all out as one static site
 - **`git-docs publish`** builds it and pushes it to a branch, which your host can serve, or puts it in a bucket.
 - **`git-docs build-state`** writes a second site: [how this repository is set up](docs/state.md), as its tools tell it.
 - **`git-docs publish-state`** builds that one and publishes it, to the same place or another.
+- **`git-docs state`** writes [what that site shows](docs/state.md#what-a-command-writes) of git-docs itself: its settings.
 - **`git-docs check-config`** [checks a config](docs/site.md#checking-a-config) against its schema.
 
 It is one Python script and needs [Python, git and the package markdown](https://github.com/mangimangi/git-tools#requirements).

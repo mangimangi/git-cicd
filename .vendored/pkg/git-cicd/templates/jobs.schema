@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The record of a job",
+  "description": "A job the repository runs, its own or taken by an include line of the config, as `git-cicd state` hands it over: what decides when and for what it runs.",
+  "type": "object",
+  "required": ["name", "title", "on", "branches", "scripts", "secrets", "manual", "blocking", "local"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string", "description": "Its name in the config, which no other job has."},
+    "title": {"type": "string", "description": "The name its rows show."},
+    "source": {"type": "string", "description": "The package that ships the job. Without it, the job is the repository's own, or its file names no source."},
+    "included_from": {"type": "string", "description": "The jobs file an include line takes it from. A change to that file makes the job needed."},
+    "on": {"type": "array", "items": {"type": "string"}, "description": "What starts it: open, a change request; merge, a push to a branch; cron, its schedule. None means by hand only. For a taken job, as the include line limits it, like the schedule, the branches and the paths."},
+    "cron": {"type": "string", "description": "When it runs on cron, in UTC."},
+    "branches": {"type": "array", "items": {"type": "string"}, "description": "The target branches it is for. For another target it is not needed."},
+    "runner_branches": {"type": "array", "items": {"type": "string"}, "description": "The target branches the runner acts for at all, a setting of every job. For another target the job runs in a local check only."},
+    "paths": {"type": "array", "items": {"type": "string"}, "description": "The files that affect it. A change to others does not make it needed, unless one of them is in no job's paths and not in needs_nothing: that makes every job needed. Without paths, any change outside needs_nothing does."},
+    "needs_nothing": {"type": "array", "items": {"type": "string"}, "description": "For a job without paths: the files whose change alone does not make it needed, a setting of every job."},
+    "scripts": {"type": "array", "items": {"type": "string"}, "description": "The files of its setup and steps. A change to one makes the job needed."},
+    "secrets": {"type": "array", "items": {"type": "string"}, "description": "The names of the secrets it receives. A taken job has those its include line grants."},
+    "manual": {"type": "boolean", "description": "Whether it can be started by hand."},
+    "blocking": {"type": "boolean", "description": "Whether its failure fails the verdict."},
+    "local": {"type": "boolean", "description": "Whether git-cicd check may run it, which runs jobs on open only."}
+  }
+}

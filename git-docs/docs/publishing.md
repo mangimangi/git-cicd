@@ -33,6 +33,9 @@ A host serves one branch, so both sites can live in one, each in its
 }
 ```
 
+**An entry of `links` is yours to keep right.** It may lead anywhere, as here to a site that another command builds, so
+the build does not check that anything is there. A link git-docs makes itself leads to a page or a file of the site.
+
 A publish touches only the files of its own site. It knows them by the list in `.git-docs`, a file at the top of each
 site: what is listed there and is no longer written goes, and all else in the branch stays. That list belongs to the
 place, so a site that is given another `directory` or `branch` leaves its files at the old place. Remove them by hand,

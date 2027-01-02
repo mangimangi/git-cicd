@@ -13,6 +13,10 @@
       "git-cicd/templates/jobs.json",
       "git-cicd/templates/config.json",
       "git-cicd/templates/config.schema",
+      "git-cicd/templates/jobs.schema",
+      "git-cicd/templates/jobs.view.json",
+      "git-cicd/templates/policy.schema",
+      "git-cicd/templates/policy.view.json",
       "git-cicd/templates/requires.schema",
       "git-cicd/templates/workspace.schema"
     ],

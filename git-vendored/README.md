@@ -76,6 +76,7 @@ The last line starts the update, which opens a pull request when a vendor has a 
 | [The registry](docs/registry.md) | where a vendor comes from, `private` and `automerge` |
 | [What is installed](docs/layout.md) | the files under `.vendored/` |
 | [Writing a vendor](docs/writing-a-vendor.md) | `install.json`, a version tag, and the check of both |
+| The state of this repository | `.vendored/install state <directory>` writes what is installed here, with its version and source, for [the state site](../git-docs/docs/state.md) of git-docs |
 | Commands | `--help` of each; `.vendored/install docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-tools#documentation) has |
 
 The same pages are on the [documentation site](https://github.com/mangimangi/git-tools#documentation),

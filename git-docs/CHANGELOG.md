@@ -2,6 +2,22 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.18.0] - 2027-01-02
+
+### Added
+- **`columns` and `totals` of a view take a path into an object**, with `*` for every key: `cost.*.output` is the sum of `output` over every key of `cost`, and `cost.*.*` gives a total or a column for each key the records have there. A key that is new in the records shows without a change to the view. [An example](docs/state.md#records-an-example), and [the whole form](templates/view.schema) (gt-fe90)
+
+An older git-docs refuses a view with a path: update git-docs first. There is nothing else to do.
+
+### Changed
+- **A record's page says its title once**, above the record: the title's field is not among the others, and a Markdown text that begins with the title as a heading is shown without that heading (gt-fe90)
+
+## [0.17.0] - 2027-01-02
+
+### Added
+- **`git-docs state <directory>`** hands git-docs's own settings to the state site. List it under `state.tools` to have the section: `{"name": "git-docs", "command": [".vendored/pkg/git-docs/git-docs", "state"]}`. There is nothing else to do (gt-7ba1.1)
+- [Publishing](docs/publishing.md#two-sites-in-one-branch) says whose an entry of `links` is: it may lead anywhere, and the build does not check it. That is what every version did (gt-7ba1.5)
+
 ## [0.16.0] - 2027-01-02
 
 ### Added

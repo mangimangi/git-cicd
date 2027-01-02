@@ -11,3 +11,7 @@
 .vendored/pkg/git-cicd/runners/github-actions/merge.yml
 .vendored/pkg/git-cicd/runners/github-actions/open.yml
 .vendored/pkg/git-cicd/templates/config.schema
+.vendored/pkg/git-cicd/templates/jobs.schema
+.vendored/pkg/git-cicd/templates/jobs.view.json
+.vendored/pkg/git-cicd/templates/policy.schema
+.vendored/pkg/git-cicd/templates/policy.view.json

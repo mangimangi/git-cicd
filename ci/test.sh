@@ -44,8 +44,7 @@
 #                 .vendored/install (test_owner_tools_automerge);
 #                 ci/check-vendored.sh (its bats)
 #   git-semver    the same of git-cicd/ (test_shipped_jobs); git-vendored/templates/
-#                 (test_package_install installs through its installer,
-#                 test_cicd_jobs);
+#                 (test_package_install installs through its installer);
 #                 .vendored/pkg/git-cicd/ and .github/workflows/
 #                 (test_cicd_jobs runs the installed verify)
 #   git-docs      of the other packages: what .vendored/configs/git-docs.json
@@ -55,8 +54,9 @@
 #                 (test_records runs the viewer)
 #   ci            all four packages (test_install_together,
 #                 test_install_and_update, test_shipped_jobs, test_own_site,
-#                 and shared/tests/) and all of shared/; node, .pearls/ and
-#                 .madreperla/ (test_own_state builds the site of their data)
+#                 test_package_states and shared/tests/) and all of shared/;
+#                 node, .pearls/ and .madreperla/, and what is installed under
+#                 .vendored/ (test_own_state builds the site of their data)
 #
 # Two of git-cicd's tests (test_install, test_package_versions) also copy the
 # whole working tree into a scratch repository, but decide nothing by the

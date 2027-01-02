@@ -18,6 +18,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -351,12 +352,16 @@ def read_config(path):
         raise ConfigError([f"config: {path} is not valid JSON: {e}"])
 
 
+def own_templates(program):
+    """The directory templates/ beside `program`, the tool's file, in its
+    source and in an install alike."""
+    return os.path.join(os.path.dirname(os.path.realpath(program)),
+                        "templates")
+
+
 def own_schema(program):
-    """The schema of a tool's config: templates/config.schema beside `program`,
-    the tool's file, in its source and in an install alike."""
-    return read_config(os.path.join(
-        os.path.dirname(os.path.realpath(program)), "templates",
-        "config.schema"))
+    """The schema of a tool's config."""
+    return read_config(os.path.join(own_templates(program), "config.schema"))
 
 
 def version_text(text):
@@ -397,6 +402,30 @@ def write_document(directory, slug, name, description, body):
               encoding="utf-8") as f:
         f.write(f"---\nname: {name}\ndescription: {description}\n---\n"
                 f"# {name}\n\n{body.strip()}\n")
+
+
+def write_state(directory, config, templates, **kinds):
+    """Write what a tool says of a repository, for the site of `git-docs
+    build-state`: its `config` with the schema, and each kind of record, given
+    as <kind>=[record, ...], with its schema and view. Those are the files
+    config.schema, <kind>.schema and <kind>.view.json of the directory
+    `templates`. `directory` is made when it is not there. An OSError is the
+    tool's to report."""
+    os.makedirs(directory, exist_ok=True)
+    with open(os.path.join(directory, "config.json"), "w",
+              encoding="utf-8") as f:
+        f.write(json.dumps(config, indent=2) + "\n")
+    shipped = ["config.schema"]
+    for kind, records in kinds.items():
+        data = os.path.join(directory, f"{kind}.records")
+        os.makedirs(data, exist_ok=True)
+        with open(os.path.join(data, f"{kind}.jsonl"), "w",
+                  encoding="utf-8") as f:
+            f.writelines(json.dumps(record) + "\n" for record in records)
+        shipped += [f"{kind}.schema", f"{kind}.view.json"]
+    for name in shipped:
+        shutil.copyfile(os.path.join(templates, name),
+                        os.path.join(directory, name))
 
 
 def md_cell(text):
