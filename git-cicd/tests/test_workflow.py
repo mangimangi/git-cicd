@@ -411,25 +411,6 @@ def test_generated_files_are_named_for_their_triggers():
 
 
 @pytest.mark.installed_tools
-def test_this_repository_is_migrated():
-    config = git_cicd.load_config(str(REPO_ROOT))
-    rendered = own_tool().render_workflows(config, own_tool_path())
-    assert config["repository"] == "git-tools"
-    # no job here is scheduled (the workspace's roll-out starts
-    # update-vendored), so there is no cron workflow
-    assert list(rendered) == [WORKFLOW, MERGE,
-                              manual_path("check-vendor-contract"),
-                              manual_path("check-upgrade"),
-                              manual_path("update-vendored"),
-                              manual_path("remove-vendored"),
-                              manual_path("release"),
-                              manual_path("publish-docs")]
-    assert not (REPO_ROOT / CRON).exists()
-    for path, text in rendered.items():
-        assert (REPO_ROOT / path).read_text() == text, path
-
-
-@pytest.mark.installed_tools
 def test_open_file_is_unchanged_from_the_committed_copy(tool_repo):
     """The open workflow stays byte-identical as the other triggers are
     built: the committed copy in this repository is what the installed

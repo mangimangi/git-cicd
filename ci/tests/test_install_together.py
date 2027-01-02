@@ -5,7 +5,7 @@ is taken by hand only and when git-docs is added.
 Each test builds its world in a scratch repository of its own (rule 13): the
 files each package's install.json names, from this checkout's working tree, and
 a config that takes the shipped jobs with the include lines ci/check-upgrade's
-scratch config uses (SHIPPED_JOBS). The real `.vendored/install` of the packages
+scratch config uses (jobs_of). The real `.vendored/install` of the packages
 is test_install_and_update.py's. No network.
 """
 
@@ -70,12 +70,13 @@ class Scratch:
         return "".join(p.read_text() for p in sorted(folder.iterdir()))
 
 
-def scratch_config(limits=None):
-    """A job of its own and the shipped jobs, with the include lines
-    ci/check-upgrade's scratch config gives them (limits replaces some)."""
+def scratch_config(repo, limits=None, packages=PACKAGES):
+    """A job of its own and the jobs the installed packages ship, with the
+    include lines ci/check-upgrade's scratch config gives them (limits
+    replaces some)."""
     include = []
-    for package in PACKAGES:
-        path, jobs = check_upgrade.jobs_of(package).values()
+    for package in packages:
+        path, jobs = check_upgrade.jobs_of(repo.path, package).values()
         jobs = {name: dict(limit, **(limits or {}).get(name, {}))
                 for name, limit in jobs.items()}
         include.append({"path": path, "jobs": jobs})
@@ -92,7 +93,7 @@ def repo(tmp_path):
     repo = Scratch(tmp_path / "scratch")
     for package in PACKAGES:
         repo.install(package)
-    repo.config(scratch_config())
+    repo.config(scratch_config(repo))
     git(repo.path, "add", "-A")   # validate asks git for a job's setup
     repo.ok("generate")
     repo.commit("the packages")
@@ -117,7 +118,7 @@ def test_the_jobs_of_the_packages_together(repo):
 def test_a_scheduled_job_can_be_taken_by_hand_only(repo):
     assert (repo.path / CRON).is_file()
     # medici-dev's line, and check-host without its weekly schedule
-    repo.config(scratch_config({
+    repo.config(scratch_config(repo, {
         "update-vendored-workspace": {"on": []},
         "check-host": {"on": []}}))
     repo.ok("validate")
@@ -132,20 +133,20 @@ def test_a_scheduled_job_can_be_taken_by_hand_only(repo):
 
 
 def test_git_docs_can_be_added(repo):
-    """With the include line its docs/publishing.md gives."""
+    """With all it ships, one of them with the line its docs/publishing.md
+    gives."""
     repo.install("git-docs")
-    config = scratch_config()
-    config["include"].append({
-        "path": ".vendored/pkg/git-docs/jobs.json",
-        "jobs": {"publish-docs": {
-            "secrets": ["CICD_WRITE_TOKEN"],
-            "paths": ["tool/README.md", "tool/docs/**"]}}})
-    repo.config(config)
+    repo.config(scratch_config(repo, {"publish-docs": {
+        "secrets": ["CICD_WRITE_TOKEN"],
+        "paths": ["tool/README.md", "tool/docs/**"]}},
+        (*PACKAGES, "git-docs")))
     git(repo.path, "add", "-A")   # validate asks git for a job's setup
     repo.ok("generate")
-    assert repo.ok("validate").stdout.strip() == "config ok: 8 jobs"
+    assert repo.ok("validate").stdout.strip() == "config ok: 9 jobs"
     repo.commit("add git-docs")
     repo.ok("verify")
-    assert "Publish Docs / git-docs:publish-docs" in repo.workflows()
-    assert (repo.path / ".github" / "workflows" /
-            "git-cicd-manual-publish-docs.yml").is_file()
+    for title in ("Publish Docs", "Publish State"):
+        name = title.lower().replace(" ", "-")
+        assert f"{title} / git-docs:{name}" in repo.workflows()
+        assert (repo.path / ".github" / "workflows" /
+                f"git-cicd-manual-{name}.yml").is_file()

@@ -344,6 +344,11 @@
             "git-semver/git-semver",
             "git-docs/git-docs"
           ]
+        },
+        "publish-state": {
+          "secrets": [
+            "CICD_WRITE_TOKEN"
+          ]
         }
       }
     }

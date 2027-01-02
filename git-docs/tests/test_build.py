@@ -463,10 +463,17 @@ def test_this_repositorys_site_has_each_package_together(repo, tmp_path):
 
 
 def test_every_link_of_the_real_site_resolves(repo, tmp_path):
-    """Those from a document to a part of a schema among them."""
+    """Those from a document to a part of a schema among them. Not the entries
+    of the config's `links`, and no other: they are the author's and may lead
+    anywhere, as the one to the state site does, which another build makes."""
     out, parts = real_site(repo, tmp_path), 0
     pages = {p.resolve(): p.read_text() for p in out.rglob("*.html")}
     for path, text in pages.items():
+        up = "../" * (len(path.relative_to(out.resolve()).parts) - 1)
+        for link in OWN["links"]:
+            entry = f'<a href="{up}{link["url"]}">{link["label"]}</a>'
+            assert text.count(entry) == 1, path
+            text = text.replace(entry, "")
         for link in re.findall(r'<a [^>]*href="([^"]*)"', text):
             target, _, part = html.unescape(link).partition("#")
             page = (path.parent / target).resolve() if target else path
