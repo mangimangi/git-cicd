@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tracker: sessions schema - git-tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Tools">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+<a href="index.html" aria-current="page">tracker</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git-tools</a> / <a href="index.html">tracker</a> / <a href="sessions.records.html">sessions</a> / schema</p>
+<h1>sessions schema</h1>
+</div>
+<section class="file">
+<ul class="parts">
+<li><a href="#sessions.tokens">Tokens</a></li>
+</ul>
+<p>A stand-in, with its view, until madreperla describes its own records. A session that worked on this repository, as madreperla keeps it.</p>
+<p>Other keys are allowed.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="sessions.id"><td><code class="name">id</code></td><td>string</td><td>required</td><td><p><b>Id</b></p>
+</td></tr>
+<tr id="sessions.mode"><td><code class="name">mode</code></td><td>string</td><td>required</td><td><p><b>Mode</b></p>
+<p>What it was started to do.</p>
+<p>For example <code>solo</code>, <code>implement</code>, <code>eval</code>.</p>
+</td></tr>
+<tr id="sessions.unit"><td><code class="name">unit</code></td><td>string</td><td></td><td><p><b>Issue</b></p>
+<p>The issue it worked on.</p>
+</td></tr>
+<tr id="sessions.epic"><td><code class="name">epic</code></td><td>string</td><td></td><td><p><b>Epic</b></p>
+<p>The epic it worked on.</p>
+</td></tr>
+<tr id="sessions.branch"><td><code class="name">branch</code></td><td>string</td><td></td><td><p><b>Branch</b></p>
+</td></tr>
+<tr id="sessions.pr"><td><code class="name">pr</code></td><td>integer or string</td><td></td><td><p><b>Pull request</b></p>
+<p>Its number.</p>
+</td></tr>
+<tr id="sessions.created_at"><td><code class="name">created_at</code></td><td>string</td><td>required</td><td><p><b>Started</b></p>
+</td></tr>
+<tr id="sessions.updated_at"><td><code class="name">updated_at</code></td><td>string or null</td><td></td><td><p><b>Ended</b></p>
+<p>Empty while it runs.</p>
+</td></tr>
+<tr id="sessions.exit_code"><td><code class="name">exit_code</code></td><td>integer or null</td><td></td><td><p><b>Exit code</b></p>
+<p>Empty while it runs.</p>
+</td></tr>
+<tr id="sessions.requested_model"><td><code class="name">requested_model</code></td><td>string</td><td></td><td><p><b>Requested model</b></p>
+</td></tr>
+<tr id="sessions.cost"><td><code class="name">cost</code></td><td>object: name → <a href="#sessions.tokens">tokens</a> or null</td><td></td><td><p><b>Cost</b></p>
+<p>The tokens it used, by model. Empty while it runs.</p>
+</td></tr>
+<tr id="sessions.estimate"><td><code class="name">estimate</code></td><td>object or null</td><td></td><td><p><b>Estimate</b></p>
+<p>The tokens it was expected to use, by model, each between a low and a high count.</p>
+</td></tr>
+<tr id="sessions.local_check"><td><code class="name">local_check</code></td><td>object or null</td><td></td><td><p><b>Local check</b></p>
+<p>What the repository&#x27;s declared check said.</p>
+</td></tr>
+<tr id="sessions.tool_versions"><td><code class="name">tool_versions</code></td><td>object</td><td></td><td><p><b>Tools</b></p>
+<p>The version of each tool it ran with.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="sessions.tokens">Tokens</h3>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="sessions.tokens.input"><td><code class="name">input</code></td><td>integer</td><td></td><td><p>Read, and not from the cache.</p>
+</td></tr>
+<tr id="sessions.tokens.output"><td><code class="name">output</code></td><td>integer</td><td></td><td><p>Written.</p>
+</td></tr>
+<tr id="sessions.tokens.cache_read"><td><code class="name">cache_read</code></td><td>integer</td><td></td><td><p>Read from the cache.</p>
+</td></tr>
+<tr id="sessions.tokens.cache_create_5m"><td><code class="name">cache_create_5m</code></td><td>integer</td><td></td><td><p>Put in the cache for five minutes.</p>
+</td></tr>
+<tr id="sessions.tokens.cache_create_1h"><td><code class="name">cache_create_1h</code></td><td>integer</td><td></td><td><p>Put in the cache for an hour.</p>
+</td></tr>
+<tr><td><code class="name">&lt;any other key&gt;</code></td><td>integer</td><td></td><td></td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer><span>Built by git-docs build-state from commit 35ea056 on 2027-01-02 17:54 UTC</span><span><a href="../../">Reference</a></span><span>tracker</span></footer>
+</div>
+</body>
+</html>

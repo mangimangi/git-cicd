@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-docs: Settings - git-tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Tools">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="index.html" aria-current="page">git-docs</a>
+<a href="../tracker/index.html">tracker</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git-tools</a> / <a href="index.html">git-docs</a> / Settings</p>
+<h1>Settings</h1>
+<p class="sum">Each setting, its value in this repository and where that is from.</p>
+</div>
+<section class="file">
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">title</code></td><td><code>git-tools</code></td><td>set here</td><td>The site&#x27;s title. The front page and the bar at the top of every page draw each hyphen in it as a heavy bar.</td></tr>
+<tr><td><code class="name">intro</code></td><td><code>Four small programs that live in a repository under `.vendored/`. Together they decide which jobs a change needs, run them, report one verdict, release what merges, and publish the documentation.</code></td><td>set here</td><td>The paragraph under the title on the front page, as Markdown.</td></tr>
+<tr><td><code class="name">flow</code></td><td><ul class="values">
+<li><a href="#flow%5B0%5D">flow[0]</a></li>
+<li><a href="#flow%5B1%5D">flow[1]</a></li>
+<li><a href="#flow%5B2%5D">flow[2]</a></li>
+<li><a href="#flow%5B3%5D">flow[3]</a></li>
+</ul>
+</td><td>set here</td><td>The strip of steps on the front page. The last is drawn inverted.</td></tr>
+<tr><td><code class="name">packages</code></td><td><ul class="values">
+<li><a href="#packages%5B0%5D">packages[0]</a></li>
+<li><a href="#packages%5B1%5D">packages[1]</a></li>
+<li><a href="#packages%5B2%5D">packages[2]</a></li>
+<li><a href="#packages%5B3%5D">packages[3]</a></li>
+</ul>
+</td><td>set here</td><td>What the site shows, package by package, in this order. Nothing else is looked for.</td></tr>
+<tr><td><code class="name">license</code></td><td><code>LICENSE</code></td><td>set here</td><td>The repository&#x27;s license file. With it, the site has a page with the file&#x27;s text as it is, and the footer of every page links to that page by the file&#x27;s first line that is not blank. Without it, the site shows no license.</td></tr>
+<tr><td><code class="name">out</code></td><td><code>_site</code></td><td>set here, as the default</td><td>The directory build writes to; --out names another. It cannot be the root, and is emptied on each build.</td></tr>
+<tr><td><code class="name">branch</code></td><td><code>docs</code></td><td>set here, as the default</td><td>The branch of origin publish pushes the site to: a name git takes. The default holds only without a bucket: with one and no branch written here, the site goes to the bucket alone. publish refuses the default branch and the one it runs on.</td></tr>
+<tr><td><code class="name">bucket</code></td><td></td><td>not set</td><td>The bucket publish puts the site in, at the prefix and there in directory. With a branch written too, the site goes to both. It needs endpoint.</td></tr>
+<tr><td><code class="name">endpoint</code></td><td></td><td>not set</td><td>The store that has the bucket, which speaks the S3 protocol. Only with bucket, which needs it.</td></tr>
+<tr><td><code class="name">directory</code></td><td><code>.</code></td><td>default</td><td>Where in the branch, and in the bucket below its prefix, the site sits. publish replaces only the files it put there. Two sites in one branch or bucket need places where neither has files of the other: the state site in state/ beside this one at the top, when no package is named state.</td></tr>
+<tr><td><code class="name">links</code></td><td><ul class="values">
+<li><a href="#links%5B0%5D">links[0]</a></li>
+</ul>
+</td><td>set here</td><td>Links in the footer of every page of the site, in this order.</td></tr>
+<tr><td><code class="name">host</code></td><td></td><td>not set</td><td>The host this repository&#x27;s own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin&#x27;s address, and where that has none, what needs the host is refused.</td></tr>
+<tr><td><code class="name">state</code></td><td><a href="#state">state</a></td><td>set here</td><td>A second site, which build-state writes and publish-state publishes: how this repository is set up, as its tools tell it.</td></tr>
+</tbody>
+</table>
+<h3 id="flow%5B0%5D">flow[0]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">label</code></td><td><code>Change</code></td><td>set here</td><td>A word or two.</td></tr>
+<tr><td><code class="name">text</code></td><td><code>A pull request opens against a branch a job names.</code></td><td>set here</td><td>A sentence.</td></tr>
+</tbody>
+</table>
+<h3 id="flow%5B1%5D">flow[1]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">label</code></td><td><code>Needed</code></td><td>set here</td><td>A word or two.</td></tr>
+<tr><td><code class="name">text</code></td><td><code>Each job&#x27;s paths are matched against the changed files.</code></td><td>set here</td><td>A sentence.</td></tr>
+</tbody>
+</table>
+<h3 id="flow%5B2%5D">flow[2]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">label</code></td><td><code>Run</code></td><td>set here</td><td>A word or two.</td></tr>
+<tr><td><code class="name">text</code></td><td><code>Only the needed jobs run, in one runner job where they can.</code></td><td>set here</td><td>A sentence.</td></tr>
+</tbody>
+</table>
+<h3 id="flow%5B3%5D">flow[3]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">label</code></td><td><code>Verdict</code></td><td>set here</td><td>A word or two.</td></tr>
+<tr><td><code class="name">text</code></td><td><code>One required status: PASSED - 4 of 9 jobs needed, 4 passed.</code></td><td>set here</td><td>A sentence.</td></tr>
+</tbody>
+</table>
+<h3 id="packages%5B0%5D">packages[0]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-cicd</code></td><td>set here</td><td>Its name, which is also its directory on the site. No two packages have the same.</td></tr>
+<tr><td><code class="name">summary</code></td><td><code>Decides which of a repository&#x27;s jobs a change needs, runs them and reports one verdict.</code></td><td>set here</td><td>What it does.</td></tr>
+<tr><td><code class="name">version_file</code></td><td><code>git-cicd/VERSION</code></td><td>set here</td><td>The file whose one line is the version it is shown with. Without it, none is shown.</td></tr>
+<tr><td><code class="name">schemas</code></td><td><code>[&quot;git-cicd/templates/config.schema&quot;, &quot;git-cicd/templates/jobs.schema&quot;, &quot;git-cicd/templates/policy.schema&quot;, &quot;git-cicd/templates/workspace.schema&quot;, &quot;git-cicd/templates/requires.schema&quot;]</code></td><td>set here</td><td>The JSON Schemas of its config files. Each is shown whole on the package&#x27;s page, under its title.</td></tr>
+<tr><td><code class="name">commands</code></td><td><code>[[&quot;git-cicd/git-cicd&quot;, &quot;docs&quot;], [&quot;git-vendored/templates/install&quot;, &quot;install-doc&quot;, &quot;git-cicd/install.json&quot;], [&quot;git-cicd/git-cicd&quot;, &quot;jobs-doc&quot;, &quot;git-cicd/templates/jobs.json&quot;], [&quot;git-cicd/git-cicd&quot;, &quot;requires-doc&quot;, &quot;git-cicd/git-host.requires.json&quot;]]</code></td><td>set here</td><td>The commands that write its reference, as Markdown files &lt;slug&gt;.md, run in order before rendering.</td></tr>
+<tr><td><code class="name">documents</code></td><td><code>[&quot;git-cicd/README.md&quot;, &quot;git-cicd/docs/getting-started.md&quot;, &quot;git-cicd/docs/config.md&quot;, &quot;git-cicd/docs/secrets.md&quot;, &quot;git-cicd/docs/inputs.md&quot;, &quot;git-cicd/docs/include.md&quot;, &quot;git-cicd/docs/shipping-a-job.md&quot;, &quot;git-cicd/docs/when-a-job-runs.md&quot;, &quot;git-cicd/docs/scripts.md&quot;, &quot;git-cicd/docs/report.md&quot;, &quot;git-cicd/docs/workflows.md&quot;, &quot;git-cicd/docs/what-a-run-costs.md&quot;, &quot;git-cicd/docs/start.md&quot;, &quot;git-cicd/docs/check-locally.md&quot;, &quot;git-cicd/docs/workspace.md&quot;, &quot;git-cicd/docs/platforms.md&quot;, &quot;git-cicd/docs/installing.md&quot;]</code></td><td>set here</td><td>Its hand-written documents, in Markdown, a page each.</td></tr>
+</tbody>
+</table>
+<h3 id="packages%5B1%5D">packages[1]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-vendored</code></td><td>set here</td><td>Its name, which is also its directory on the site. No two packages have the same.</td></tr>
+<tr><td><code class="name">summary</code></td><td><code>Installs, updates, removes and protects the vendored tools under .vendored/.</code></td><td>set here</td><td>What it does.</td></tr>
+<tr><td><code class="name">version_file</code></td><td><code>git-vendored/VERSION</code></td><td>set here</td><td>The file whose one line is the version it is shown with. Without it, none is shown.</td></tr>
+<tr><td><code class="name">schemas</code></td><td><code>[&quot;git-vendored/templates/config.schema&quot;, &quot;git-vendored/templates/install.schema&quot;, &quot;git-vendored/templates/vendors.schema&quot;]</code></td><td>set here</td><td>The JSON Schemas of its config files. Each is shown whole on the package&#x27;s page, under its title.</td></tr>
+<tr><td><code class="name">commands</code></td><td><code>[[&quot;git-vendored/templates/install&quot;, &quot;docs&quot;], [&quot;git-vendored/templates/install&quot;, &quot;install-doc&quot;, &quot;git-vendored/install.json&quot;], [&quot;git-cicd/git-cicd&quot;, &quot;jobs-doc&quot;, &quot;git-vendored/templates/jobs.json&quot;], [&quot;git-cicd/git-cicd&quot;, &quot;requires-doc&quot;, &quot;git-vendored/git-host.requires.json&quot;]]</code></td><td>set here</td><td>The commands that write its reference, as Markdown files &lt;slug&gt;.md, run in order before rendering.</td></tr>
+<tr><td><code class="name">documents</code></td><td><code>[&quot;git-vendored/README.md&quot;, &quot;git-vendored/docs/adding.md&quot;, &quot;git-vendored/docs/updating.md&quot;, &quot;git-vendored/docs/removing.md&quot;, &quot;git-vendored/docs/jobs.md&quot;, &quot;git-vendored/docs/tokens.md&quot;, &quot;git-vendored/docs/labels.md&quot;, &quot;git-vendored/docs/overrides.md&quot;, &quot;git-vendored/docs/protection.md&quot;, &quot;git-vendored/docs/registry.md&quot;, &quot;git-vendored/docs/layout.md&quot;, &quot;git-vendored/docs/writing-a-vendor.md&quot;]</code></td><td>set here</td><td>Its hand-written documents, in Markdown, a page each.</td></tr>
+</tbody>
+</table>
+<h3 id="packages%5B2%5D">packages[2]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-semver</code></td><td>set here</td><td>Its name, which is also its directory on the site. No two packages have the same.</td></tr>
+<tr><td><code class="name">summary</code></td><td><code>Tells a repository&#x27;s versions, raises them in a pull request and releases them on merge.</code></td><td>set here</td><td>What it does.</td></tr>
+<tr><td><code class="name">version_file</code></td><td><code>git-semver/VERSION</code></td><td>set here</td><td>The file whose one line is the version it is shown with. Without it, none is shown.</td></tr>
+<tr><td><code class="name">schemas</code></td><td><code>[&quot;git-semver/templates/config.schema&quot;, &quot;git-semver/templates/components.schema&quot;, &quot;git-semver/templates/labels.schema&quot;]</code></td><td>set here</td><td>The JSON Schemas of its config files. Each is shown whole on the package&#x27;s page, under its title.</td></tr>
+<tr><td><code class="name">commands</code></td><td><code>[[&quot;git-semver/git-semver&quot;, &quot;docs&quot;], [&quot;git-vendored/templates/install&quot;, &quot;install-doc&quot;, &quot;git-semver/install.json&quot;], [&quot;git-cicd/git-cicd&quot;, &quot;jobs-doc&quot;, &quot;git-semver/templates/jobs.json&quot;], [&quot;git-cicd/git-cicd&quot;, &quot;requires-doc&quot;, &quot;git-semver/git-host.requires.json&quot;]]</code></td><td>set here</td><td>The commands that write its reference, as Markdown files &lt;slug&gt;.md, run in order before rendering.</td></tr>
+<tr><td><code class="name">documents</code></td><td><code>[&quot;git-semver/README.md&quot;, &quot;git-semver/docs/config.md&quot;, &quot;git-semver/docs/bumping.md&quot;, &quot;git-semver/docs/releasing.md&quot;, &quot;git-semver/docs/jobs.md&quot;, &quot;git-semver/docs/publishing.md&quot;, &quot;git-semver/docs/labels.md&quot;, &quot;git-semver/docs/comparison.md&quot;]</code></td><td>set here</td><td>Its hand-written documents, in Markdown, a page each.</td></tr>
+</tbody>
+</table>
+<h3 id="packages%5B3%5D">packages[3]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-docs</code></td><td>set here</td><td>Its name, which is also its directory on the site. No two packages have the same.</td></tr>
+<tr><td><code class="name">summary</code></td><td><code>Composes and publishes a documentation site from schemas, commands and documents; needs the Python package markdown.</code></td><td>set here</td><td>What it does.</td></tr>
+<tr><td><code class="name">version_file</code></td><td><code>git-docs/VERSION</code></td><td>set here</td><td>The file whose one line is the version it is shown with. Without it, none is shown.</td></tr>
+<tr><td><code class="name">schemas</code></td><td><code>[&quot;git-docs/templates/config.schema&quot;, &quot;git-docs/templates/view.schema&quot;]</code></td><td>set here</td><td>The JSON Schemas of its config files. Each is shown whole on the package&#x27;s page, under its title.</td></tr>
+<tr><td><code class="name">commands</code></td><td><code>[[&quot;git-docs/git-docs&quot;, &quot;docs&quot;], [&quot;git-vendored/templates/install&quot;, &quot;install-doc&quot;, &quot;git-docs/install.json&quot;], [&quot;git-cicd/git-cicd&quot;, &quot;jobs-doc&quot;, &quot;git-docs/templates/jobs.json&quot;]]</code></td><td>set here</td><td>The commands that write its reference, as Markdown files &lt;slug&gt;.md, run in order before rendering.</td></tr>
+<tr><td><code class="name">documents</code></td><td><code>[&quot;git-docs/README.md&quot;, &quot;git-docs/docs/site.md&quot;, &quot;git-docs/docs/state.md&quot;, &quot;git-docs/docs/publishing.md&quot;]</code></td><td>set here</td><td>Its hand-written documents, in Markdown, a page each.</td></tr>
+</tbody>
+</table>
+<h3 id="links%5B0%5D">links[0]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">label</code></td><td><code>Repository state</code></td><td>set here</td><td>Its text.</td></tr>
+<tr><td><code class="name">url</code></td><td><code>state/</code></td><td>set here</td><td>Where it leads, written as given. A relative one is relative to the site&#x27;s top, from every page.</td></tr>
+</tbody>
+</table>
+<h3 id="state">state</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">tools</code></td><td><ul class="values">
+<li><a href="#state.tools%5B0%5D">state.tools[0]</a></li>
+<li><a href="#state.tools%5B1%5D">state.tools[1]</a></li>
+<li><a href="#state.tools%5B2%5D">state.tools[2]</a></li>
+<li><a href="#state.tools%5B3%5D">state.tools[3]</a></li>
+<li><a href="#state.tools%5B4%5D">state.tools[4]</a></li>
+</ul>
+</td><td>set here</td><td>The tools the site has a section for, in this order, in which their commands run. Without one there is nothing to build.</td></tr>
+<tr><td><code class="name">out</code></td><td><code>_state</code></td><td>default</td><td>The directory build-state writes to; --out names another. It cannot be the root or the out of the other site, and is emptied on each build.</td></tr>
+<tr><td><code class="name">branch</code></td><td><code>docs</code></td><td>set here</td><td>The branch of origin publish-state pushes the site to, by the rules of the other site&#x27;s branch, which it may be. There is no default: without it the site goes to the bucket alone, and without both publish-state is refused.</td></tr>
+<tr><td><code class="name">bucket</code></td><td></td><td>not set</td><td>The bucket publish-state puts the site in, at the prefix and there in directory. It may be the other site&#x27;s. With a branch too, the site goes to both. It needs endpoint.</td></tr>
+<tr><td><code class="name">endpoint</code></td><td></td><td>not set</td><td>The store that has the bucket, which speaks the S3 protocol. Only with bucket, which needs it.</td></tr>
+<tr><td><code class="name">directory</code></td><td><code>state</code></td><td>set here</td><td>Where in its branch, and in its bucket below the prefix, the state site sits. publish-state replaces only the files it put there.</td></tr>
+<tr><td><code class="name">links</code></td><td><ul class="values">
+<li><a href="#state.links%5B0%5D">state.links[0]</a></li>
+</ul>
+</td><td>set here</td><td>Links in the footer of every page of the state site, in this order.</td></tr>
+</tbody>
+</table>
+<h3 id="state.tools%5B0%5D">state.tools[0]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-cicd</code></td><td>set here</td><td>The name of its section, which is also its directory on the site. No two tools have the same.</td></tr>
+<tr><td><code class="name">command</code></td><td><code>[&quot;git-cicd/git-cicd&quot;, &quot;state&quot;]</code></td><td>set here</td><td>The command that writes its state: Markdown files &lt;slug&gt;.md, config.json with config.schema, and records with their schema and view.</td></tr>
+</tbody>
+</table>
+<h3 id="state.tools%5B1%5D">state.tools[1]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-vendored</code></td><td>set here</td><td>The name of its section, which is also its directory on the site. No two tools have the same.</td></tr>
+<tr><td><code class="name">command</code></td><td><code>[&quot;git-vendored/templates/install&quot;, &quot;state&quot;]</code></td><td>set here</td><td>The command that writes its state: Markdown files &lt;slug&gt;.md, config.json with config.schema, and records with their schema and view.</td></tr>
+</tbody>
+</table>
+<h3 id="state.tools%5B2%5D">state.tools[2]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-semver</code></td><td>set here</td><td>The name of its section, which is also its directory on the site. No two tools have the same.</td></tr>
+<tr><td><code class="name">command</code></td><td><code>[&quot;git-semver/git-semver&quot;, &quot;state&quot;]</code></td><td>set here</td><td>The command that writes its state: Markdown files &lt;slug&gt;.md, config.json with config.schema, and records with their schema and view.</td></tr>
+</tbody>
+</table>
+<h3 id="state.tools%5B3%5D">state.tools[3]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>git-docs</code></td><td>set here</td><td>The name of its section, which is also its directory on the site. No two tools have the same.</td></tr>
+<tr><td><code class="name">command</code></td><td><code>[&quot;git-docs/git-docs&quot;, &quot;state&quot;]</code></td><td>set here</td><td>The command that writes its state: Markdown files &lt;slug&gt;.md, config.json with config.schema, and records with their schema and view.</td></tr>
+</tbody>
+</table>
+<h3 id="state.tools%5B4%5D">state.tools[4]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>tracker</code></td><td>set here</td><td>The name of its section, which is also its directory on the site. No two tools have the same.</td></tr>
+<tr><td><code class="name">command</code></td><td><code>[&quot;ci/state.sh&quot;]</code></td><td>set here</td><td>The command that writes its state: Markdown files &lt;slug&gt;.md, config.json with config.schema, and records with their schema and view.</td></tr>
+</tbody>
+</table>
+<h3 id="state.links%5B0%5D">state.links[0]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">label</code></td><td><code>Reference</code></td><td>set here</td><td>Its text.</td></tr>
+<tr><td><code class="name">url</code></td><td><code>../</code></td><td>set here</td><td>Where it leads, written as given. A relative one is relative to the site&#x27;s top, from every page.</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer><span>Built by git-docs build-state from commit 35ea056 on 2027-01-02 17:54 UTC</span><span><a href="../../">Reference</a></span><span>git-docs</span></footer>
+</div>
+</body>
+</html>

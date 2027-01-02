@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-cicd: Settings - git-tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Tools">
+<a href="index.html" aria-current="page">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+<a href="../tracker/index.html">tracker</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git-tools</a> / <a href="index.html">git-cicd</a> / Settings</p>
+<h1>Settings</h1>
+<p class="sum">Each setting, its value in this repository and where that is from.</p>
+</div>
+<section class="file">
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">jobs</code></td><td><ul class="values">
+<li><code>test-git-cicd</code>: <a href="#jobs.test-git-cicd">jobs.test-git-cicd</a></li>
+<li><code>test-git-vendored</code>: <a href="#jobs.test-git-vendored">jobs.test-git-vendored</a></li>
+<li><code>test-git-semver</code>: <a href="#jobs.test-git-semver">jobs.test-git-semver</a></li>
+<li><code>test-git-docs</code>: <a href="#jobs.test-git-docs">jobs.test-git-docs</a></li>
+<li><code>test-ci</code>: <a href="#jobs.test-ci">jobs.test-ci</a></li>
+<li><code>check-vendored</code>: <a href="#jobs.check-vendored">jobs.check-vendored</a></li>
+<li><code>check-install</code>: <a href="#jobs.check-install">jobs.check-install</a></li>
+<li><code>check-vendor-contract</code>: <a href="#jobs.check-vendor-contract">jobs.check-vendor-contract</a></li>
+<li><code>check-upgrade</code>: <a href="#jobs.check-upgrade">jobs.check-upgrade</a></li>
+</ul>
+</td><td>set here</td><td>The repository&#x27;s own jobs, by job name.</td></tr>
+<tr><td><code class="name">include</code></td><td><ul class="values">
+<li><a href="#include%5B0%5D">include[0]</a></li>
+<li><a href="#include%5B1%5D">include[1]</a></li>
+<li><a href="#include%5B2%5D">include[2]</a></li>
+</ul>
+</td><td>set here</td><td>Jobs taken from files in the repository. They follow the config&#x27;s own, in the order of the lines.</td></tr>
+<tr><td><code class="name">needs_nothing</code></td><td><code>[&quot;.pearls/docs/**&quot;, &quot;.pearls/archive/docs/**&quot;, &quot;.pearls/.gitattributes&quot;, &quot;.pearls/config.yaml&quot;, &quot;.pearls/merge-driver.py&quot;, &quot;.madreperla/.gitattributes&quot;, &quot;.madreperla/config.yaml&quot;, &quot;.madreperla/merge-driver.py&quot;]</code></td><td>set here</td><td>The files that need no job, such as documents. validate refuses a tracked file that a job&#x27;s paths match too.</td></tr>
+<tr><td><code class="name">runner_jobs</code></td><td><code>per-job</code></td><td>set here</td><td>How the jobs are spread over runner jobs, each a machine of its own. Changing it means running generate.</td></tr>
+<tr><td><code class="name">runner_branches</code></td><td></td><td>not set</td><td>The target branches the runner acts for, on open and merge: the branch a change request goes into, or the one that was pushed. Without it, every one. It only narrows: a job runs for a target that its own branches match too. A job on cron or started by hand names its own branch, so it is not asked there, and neither is it by a local check, which is not the runner. Changing it means running generate.</td></tr>
+<tr><td><code class="name">max_parallel</code></td><td><code>3</code></td><td>default</td><td>On cron only: how many branches of one runner job run at once.</td></tr>
+<tr><td><code class="name">repository</code></td><td><code>git-tools</code></td><td>set here</td><td>The repository&#x27;s name, as rows show it. Without it, the last path segment of origin&#x27;s URL, else the directory&#x27;s name. It cannot be . or .. and changing it means running generate.</td></tr>
+<tr><td><code class="name">manual_role</code></td><td><code>admin</code></td><td>default</td><td>The lowest role on the repository of a person who may start a manual run. The words are git-cicd&#x27;s own: the host&#x27;s adapter says which of them a person has.</td></tr>
+<tr><td><code class="name">runner</code></td><td></td><td>not set</td><td>The machine of every runner job: a label, which the runner&#x27;s adapter passes on as it is. Without it, the adapter&#x27;s own choice. Changing it means running generate.</td></tr>
+<tr><td><code class="name">host</code></td><td></td><td>not set</td><td>The host this repository&#x27;s own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin&#x27;s address, and where that has none, what needs the host is refused.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.test-git-cicd">jobs.test-git-cicd</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Test git-cicd</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;git-cicd/**&quot;, &quot;git-vendored/README.md&quot;, &quot;git-vendored/CHANGELOG.md&quot;, &quot;git-vendored/VERSION&quot;, &quot;git-vendored/docs/**&quot;, &quot;git-vendored/templates/**&quot;, &quot;git-semver/README.md&quot;, &quot;git-semver/CHANGELOG.md&quot;, &quot;git-semver/VERSION&quot;, &quot;git-semver/docs/**&quot;, &quot;git-semver/templates/**&quot;, &quot;git-docs/README.md&quot;, &quot;git-docs/CHANGELOG.md&quot;, &quot;git-docs/VERSION&quot;, &quot;git-docs/docs/**&quot;, &quot;git-docs/templates/**&quot;, &quot;git-docs/tests/test_install.py&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;shared/tests/stand_ins/**&quot;, &quot;ci/*.sh&quot;, &quot;ci/pytest-plugins/**&quot;, &quot;ci/check-upgrade&quot;, &quot;.vendored/configs/**&quot;, &quot;.vendored/manifests/*.registry&quot;, &quot;README.md&quot;, &quot;AGENTS.md&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td><code>ci/setup-git-cicd.sh</code></td><td>set here</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[[&quot;ci/test.sh&quot;, &quot;git-cicd&quot;]]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>false</code></td><td>set here</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.test-git-vendored">jobs.test-git-vendored</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Test git-vendored</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;git-vendored/**&quot;, &quot;git-cicd/git-cicd&quot;, &quot;git-cicd/runners/**&quot;, &quot;git-cicd/facts/**&quot;, &quot;git-cicd/templates/config.schema&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;shared/tests/stand_ins/**&quot;, &quot;ci/*.sh&quot;, &quot;ci/pytest-plugins/**&quot;, &quot;ci/check-upgrade&quot;, &quot;.vendored/configs/**&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td><code>ci/setup-git-vendored.sh</code></td><td>set here</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[[&quot;ci/test.sh&quot;, &quot;git-vendored&quot;]]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>false</code></td><td>set here</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.test-git-semver">jobs.test-git-semver</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Test git-semver</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;git-semver/**&quot;, &quot;git-cicd/git-cicd&quot;, &quot;git-cicd/runners/**&quot;, &quot;git-cicd/facts/**&quot;, &quot;git-cicd/templates/config.schema&quot;, &quot;git-vendored/VERSION&quot;, &quot;git-vendored/git-host.requires.json&quot;, &quot;git-vendored/templates/**&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;shared/tests/stand_ins/**&quot;, &quot;ci/*.sh&quot;, &quot;ci/pytest-plugins/**&quot;, &quot;.vendored/configs/**&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td><code>ci/setup-git-semver.sh</code></td><td>set here</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[[&quot;ci/test.sh&quot;, &quot;git-semver&quot;]]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>false</code></td><td>set here</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.test-git-docs">jobs.test-git-docs</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Test git-docs</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;git-docs/**&quot;, &quot;git-cicd/git-cicd&quot;, &quot;git-cicd/README.md&quot;, &quot;git-cicd/VERSION&quot;, &quot;git-cicd/docs/**&quot;, &quot;git-cicd/git-host.requires.json&quot;, &quot;git-cicd/install.json&quot;, &quot;git-cicd/runners/**&quot;, &quot;git-cicd/facts/**&quot;, &quot;git-cicd/templates/**&quot;, &quot;git-vendored/README.md&quot;, &quot;git-vendored/VERSION&quot;, &quot;git-vendored/docs/**&quot;, &quot;git-vendored/git-host.requires.json&quot;, &quot;git-vendored/install.json&quot;, &quot;git-vendored/templates/**&quot;, &quot;git-semver/git-semver&quot;, &quot;git-semver/README.md&quot;, &quot;git-semver/VERSION&quot;, &quot;git-semver/docs/**&quot;, &quot;git-semver/git-host.requires.json&quot;, &quot;git-semver/install.json&quot;, &quot;git-semver/templates/**&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;shared/tests/stand_ins/**&quot;, &quot;ci/*.sh&quot;, &quot;ci/pytest-plugins/**&quot;, &quot;.vendored/configs/**&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td><code>ci/setup-git-docs.sh</code></td><td>set here</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[[&quot;ci/test.sh&quot;, &quot;git-docs&quot;]]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>false</code></td><td>set here</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.test-ci">jobs.test-ci</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Test CI Scripts</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;ci/**&quot;, &quot;shared/**&quot;, &quot;LICENSE&quot;, &quot;git-cicd/**&quot;, &quot;git-vendored/**&quot;, &quot;git-semver/**&quot;, &quot;git-docs/**&quot;, &quot;.pearls/issues.jsonl&quot;, &quot;.pearls/archive/*.jsonl&quot;, &quot;.madreperla/sessions.jsonl&quot;, &quot;.vendored/configs/**&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td><code>ci/setup-ci.sh</code></td><td>set here</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[[&quot;ci/test.sh&quot;, &quot;ci&quot;]]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>false</code></td><td>set here</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.check-vendored">jobs.check-vendored</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Check Vendored</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;.vendored/**&quot;, &quot;.github/workflows/git-cicd-*.yml&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[&quot;ci/check-vendored.sh&quot;]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>false</code></td><td>set here</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.check-install">jobs.check-install</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Check Install</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;git-vendored/**&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;ci/**&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[&quot;git-vendored/ci/check-install.sh&quot;]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>false</code></td><td>set here</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[&quot;CICD_WRITE_TOKEN&quot;]</code></td><td>set here</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.check-vendor-contract">jobs.check-vendor-contract</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Check Vendor Contract</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[]</code></td><td>set here, as the default</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td></td><td>not set</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[&quot;git-vendored/ci/check-vendor-contract.sh&quot;]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>true</code></td><td>default</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><ul class="values">
+<li><code>repo</code>: <a href="#jobs.check-vendor-contract.inputs.repo">jobs.check-vendor-contract.inputs.repo</a></li>
+<li><code>version</code>: <a href="#jobs.check-vendor-contract.inputs.version">jobs.check-vendor-contract.inputs.version</a></li>
+</ul>
+</td><td>set here</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.check-vendor-contract.inputs.repo">jobs.check-vendor-contract.inputs.repo</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">description</code></td><td><code>GitHub repo to validate (owner/repo)</code></td><td>set here</td><td>What the input is for: one line of printable characters.</td></tr>
+<tr><td><code class="name">required</code></td><td><code>true</code></td><td>set here</td><td>Whether a manual run must give a value. Not together with default.</td></tr>
+<tr><td><code class="name">default</code></td><td></td><td>not set</td><td>The value when none is given. With choices, one of them.</td></tr>
+<tr><td><code class="name">choices</code></td><td></td><td>not set</td><td>The allowed values.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.check-vendor-contract.inputs.version">jobs.check-vendor-contract.inputs.version</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">description</code></td><td><code>Version to validate against (default: latest)</code></td><td>set here</td><td>What the input is for: one line of printable characters.</td></tr>
+<tr><td><code class="name">required</code></td><td><code>false</code></td><td>default</td><td>Whether a manual run must give a value. Not together with default.</td></tr>
+<tr><td><code class="name">default</code></td><td><code>latest</code></td><td>set here</td><td>The value when none is given. With choices, one of them.</td></tr>
+<tr><td><code class="name">choices</code></td><td></td><td>not set</td><td>The allowed values.</td></tr>
+</tbody>
+</table>
+<h3 id="jobs.check-upgrade">jobs.check-upgrade</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">name</code></td><td><code>Check Upgrade</code></td><td>set here</td><td>The display name, shown exactly as written. Without it, the job&#x27;s name in title case: unit-tests shows as Unit Tests.</td></tr>
+<tr><td><code class="name">on</code></td><td><code>[&quot;open&quot;]</code></td><td>set here</td><td>What starts the job. None means by hand only, so a job without any is refused when manual is false: nothing could start it, a local check included.</td></tr>
+<tr><td><code class="name">branches</code></td><td><code>[&quot;**&quot;]</code></td><td>set here</td><td>The target branches the job is for, here and on the runner. With cron in on, literal names only. Where the runner should act for fewer, runner_branches says so.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;git-cicd/**&quot;, &quot;git-vendored/**&quot;, &quot;git-semver/**&quot;, &quot;git-docs/**&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;ci/**&quot;]</code></td><td>set here</td><td>The files that affect the job. Without it, any change outside needs_nothing does.</td></tr>
+<tr><td><code class="name">setup</code></td><td><code>ci/setup-check-upgrade.sh</code></td><td>set here</td><td>The setup script, run before the steps.</td></tr>
+<tr><td><code class="name">steps</code></td><td><code>[&quot;ci/check-upgrade&quot;, &quot;ci/check-installed-tools.sh&quot;]</code></td><td>set here</td><td>What the job runs, in order.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>The schedule. Required when on holds cron, and refused when it does not.</td></tr>
+<tr><td><code class="name">manual</code></td><td><code>true</code></td><td>default</td><td>Whether the job can be started by hand, and has a workflow for it.</td></tr>
+<tr><td><code class="name">blocking</code></td><td><code>true</code></td><td>default</td><td>Whether its failure fails the verdict. A failure that does not is still reported.</td></tr>
+<tr><td><code class="name">inputs</code></td><td><code>{}</code></td><td>default</td><td>What a manual run takes, by input name.</td></tr>
+<tr><td><code class="name">secrets</code></td><td><code>[]</code></td><td>default</td><td>The secrets its scripts receive, as environment variables. An undeclared one is removed.</td></tr>
+<tr><td><code class="name">secrets_optional</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets an include line may leave out. Each must be in secrets. It is for a job that a file ships to other repositories: one taken without such a secret runs as if it did not declare it. In a repository&#x27;s own job it changes nothing.</td></tr>
+<tr><td><code class="name">secrets_optional_locally</code></td><td><code>[]</code></td><td>default</td><td>Those of its secrets it can do without in a local check. Each must be in secrets.</td></tr>
+<tr><td><code class="name">local</code></td><td><code>true</code></td><td>default</td><td>Whether a local check may run the job. false: it is the runner&#x27;s, and check never runs it.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B0%5D">include[0]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">path</code></td><td><code>.vendored/pkg/git-vendored/jobs.json</code></td><td>set here</td><td>The file, relative to the repository&#x27;s root, without a .. segment.</td></tr>
+<tr><td><code class="name">jobs</code></td><td><ul class="values">
+<li><code>update-vendored</code>: <a href="#include%5B0%5D.jobs.update-vendored">include[0].jobs.update-vendored</a></li>
+<li><code>remove-vendored</code>: <a href="#include%5B0%5D.jobs.remove-vendored">include[0].jobs.remove-vendored</a></li>
+</ul>
+</td><td>set here</td><td>The jobs to take, by name, each with its limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B0%5D.jobs.update-vendored">include[0].jobs.update-vendored</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">secrets</code></td><td><code>[&quot;CICD_WRITE_TOKEN&quot;, &quot;CICD_READ_TOKEN&quot;]</code></td><td>set here</td><td>The secrets the job may declare.</td></tr>
+<tr><td><code class="name">on</code></td><td></td><td>not set</td><td>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>Its schedule, in place of the file&#x27;s. Refused unless the resulting on holds cron, and required when it does and the file has none.</td></tr>
+<tr><td><code class="name">branches</code></td><td></td><td>not set</td><td>Its branches, in place of the file&#x27;s, for all its triggers.</td></tr>
+<tr><td><code class="name">paths</code></td><td></td><td>not set</td><td>The files that affect it, in place of the file&#x27;s.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets stay within the limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B0%5D.jobs.remove-vendored">include[0].jobs.remove-vendored</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">secrets</code></td><td><code>[&quot;CICD_WRITE_TOKEN&quot;]</code></td><td>set here</td><td>The secrets the job may declare.</td></tr>
+<tr><td><code class="name">on</code></td><td></td><td>not set</td><td>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>Its schedule, in place of the file&#x27;s. Refused unless the resulting on holds cron, and required when it does and the file has none.</td></tr>
+<tr><td><code class="name">branches</code></td><td></td><td>not set</td><td>Its branches, in place of the file&#x27;s, for all its triggers.</td></tr>
+<tr><td><code class="name">paths</code></td><td></td><td>not set</td><td>The files that affect it, in place of the file&#x27;s.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets stay within the limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B1%5D">include[1]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">path</code></td><td><code>.vendored/pkg/git-semver/jobs.json</code></td><td>set here</td><td>The file, relative to the repository&#x27;s root, without a .. segment.</td></tr>
+<tr><td><code class="name">jobs</code></td><td><ul class="values">
+<li><code>check-version</code>: <a href="#include%5B1%5D.jobs.check-version">include[1].jobs.check-version</a></li>
+<li><code>release</code>: <a href="#include%5B1%5D.jobs.release">include[1].jobs.release</a></li>
+</ul>
+</td><td>set here</td><td>The jobs to take, by name, each with its limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B1%5D.jobs.check-version">include[1].jobs.check-version</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">secrets</code></td><td><code>[&quot;CICD_WRITE_TOKEN&quot;]</code></td><td>set here</td><td>The secrets the job may declare.</td></tr>
+<tr><td><code class="name">on</code></td><td></td><td>not set</td><td>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>Its schedule, in place of the file&#x27;s. Refused unless the resulting on holds cron, and required when it does and the file has none.</td></tr>
+<tr><td><code class="name">branches</code></td><td></td><td>not set</td><td>Its branches, in place of the file&#x27;s, for all its triggers.</td></tr>
+<tr><td><code class="name">paths</code></td><td></td><td>not set</td><td>The files that affect it, in place of the file&#x27;s.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets stay within the limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B1%5D.jobs.release">include[1].jobs.release</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">secrets</code></td><td><code>[&quot;CICD_WRITE_TOKEN&quot;]</code></td><td>set here</td><td>The secrets the job may declare.</td></tr>
+<tr><td><code class="name">on</code></td><td></td><td>not set</td><td>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>Its schedule, in place of the file&#x27;s. Refused unless the resulting on holds cron, and required when it does and the file has none.</td></tr>
+<tr><td><code class="name">branches</code></td><td></td><td>not set</td><td>Its branches, in place of the file&#x27;s, for all its triggers.</td></tr>
+<tr><td><code class="name">paths</code></td><td></td><td>not set</td><td>The files that affect it, in place of the file&#x27;s.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets stay within the limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B2%5D">include[2]</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">path</code></td><td><code>.vendored/pkg/git-docs/jobs.json</code></td><td>set here</td><td>The file, relative to the repository&#x27;s root, without a .. segment.</td></tr>
+<tr><td><code class="name">jobs</code></td><td><ul class="values">
+<li><code>publish-docs</code>: <a href="#include%5B2%5D.jobs.publish-docs">include[2].jobs.publish-docs</a></li>
+<li><code>publish-state</code>: <a href="#include%5B2%5D.jobs.publish-state">include[2].jobs.publish-state</a></li>
+</ul>
+</td><td>set here</td><td>The jobs to take, by name, each with its limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B2%5D.jobs.publish-docs">include[2].jobs.publish-docs</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">secrets</code></td><td><code>[&quot;CICD_WRITE_TOKEN&quot;]</code></td><td>set here</td><td>The secrets the job may declare.</td></tr>
+<tr><td><code class="name">on</code></td><td></td><td>not set</td><td>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>Its schedule, in place of the file&#x27;s. Refused unless the resulting on holds cron, and required when it does and the file has none.</td></tr>
+<tr><td><code class="name">branches</code></td><td></td><td>not set</td><td>Its branches, in place of the file&#x27;s, for all its triggers.</td></tr>
+<tr><td><code class="name">paths</code></td><td><code>[&quot;.vendored/configs/git-docs.json&quot;, &quot;.vendored/pkg/git-docs/**&quot;, &quot;git-*/VERSION&quot;, &quot;git-*/README.md&quot;, &quot;git-*/CHANGELOG.md&quot;, &quot;git-*/docs/**&quot;, &quot;git-*/git-host.requires.json&quot;, &quot;git-*/install.json&quot;, &quot;git-*/templates/**&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;git-cicd/git-cicd&quot;, &quot;git-cicd/runners/**&quot;, &quot;git-cicd/facts/**&quot;, &quot;git-semver/git-semver&quot;, &quot;git-docs/git-docs&quot;]</code></td><td>set here</td><td>The files that affect it, in place of the file&#x27;s.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets stay within the limit.</td></tr>
+</tbody>
+</table>
+<h3 id="include%5B2%5D.jobs.publish-state">include[2].jobs.publish-state</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">secrets</code></td><td><code>[&quot;CICD_WRITE_TOKEN&quot;]</code></td><td>set here</td><td>The secrets the job may declare.</td></tr>
+<tr><td><code class="name">on</code></td><td></td><td>not set</td><td>Its triggers, in place of the file&#x27;s. Empty leaves it by hand only. Without cron the file&#x27;s schedule goes too.</td></tr>
+<tr><td><code class="name">cron</code></td><td></td><td>not set</td><td>Its schedule, in place of the file&#x27;s. Refused unless the resulting on holds cron, and required when it does and the file has none.</td></tr>
+<tr><td><code class="name">branches</code></td><td></td><td>not set</td><td>Its branches, in place of the file&#x27;s, for all its triggers.</td></tr>
+<tr><td><code class="name">paths</code></td><td></td><td>not set</td><td>The files that affect it, in place of the file&#x27;s.</td></tr>
+<tr><td><code class="name">setup</code></td><td></td><td>not set</td><td>A setup script of this repository, run after the job&#x27;s own setup and before its steps, with the same environment. It is tracked by git. A change to it makes the job needed. It widens nothing: the job&#x27;s secrets stay within the limit.</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer><span>Built by git-docs build-state from commit 35ea056 on 2027-01-02 17:54 UTC</span><span><a href="../../">Reference</a></span><span>git-cicd</span></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver: components schema - git-tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Tools">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="index.html" aria-current="page">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+<a href="../tracker/index.html">tracker</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git-tools</a> / <a href="index.html">git-semver</a> / <a href="components.records.html">components</a> / schema</p>
+<h1>components schema</h1>
+</div>
+<section class="file">
+<p>A part of the repository that has a version of its own, or the repository itself, as `git-semver state` hands it over.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="components.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>Its name in the config. The repository&#x27;s own version has the name _root, which no component can have.</p>
+</td></tr>
+<tr id="components.version"><td><code class="name">version</code></td><td>string</td><td>required</td><td><p>Its current version, as git-semver version prints it. Whether it is released, the repository&#x27;s tags say.</p>
+</td></tr>
+<tr id="components.version_file"><td><code class="name">version_file</code></td><td>string</td><td>required</td><td><p>The file that holds the version.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer><span>Built by git-docs build-state from commit 35ea056 on 2027-01-02 17:54 UTC</span><span><a href="../../">Reference</a></span><span>git-semver</span></footer>
+</div>
+</body>
+</html>

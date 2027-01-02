@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-semver: Settings - git-tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Tools">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="index.html" aria-current="page">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+<a href="../tracker/index.html">tracker</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git-tools</a> / <a href="index.html">git-semver</a> / Settings</p>
+<h1>Settings</h1>
+<p class="sum">Each setting, its value in this repository and where that is from.</p>
+</div>
+<section class="file">
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">version_file</code></td><td><code>VERSION</code></td><td>default</td><td>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</td></tr>
+<tr><td><code class="name">files</code></td><td><code>[]</code></td><td>default</td><td>The files whose change needs a higher version. Without any, check-bump skips the component. null is none.</td></tr>
+<tr><td><code class="name">updates</code></td><td><code>{}</code></td><td>default</td><td>Each file a bump writes the version into, by path, with how. The version file needs no entry.</td></tr>
+<tr><td><code class="name">changelog</code></td><td><code>{}</code></td><td>default</td><td>The changelog a bump writes.</td></tr>
+<tr><td><code class="name">push_bump</code></td><td><code>true</code></td><td>default</td><td>Whether check-bump may raise a missing version by a patch and push it to the pull request&#x27;s branch. null is false.</td></tr>
+<tr><td><code class="name">release_page</code></td><td><code>true</code></td><td>default</td><td>Whether release makes the host&#x27;s release page of each tag it pushes.</td></tr>
+<tr><td><code class="name">default_branch</code></td><td></td><td>not set</td><td>The branch whose commits may be tagged and released, by its name alone. Without it, or with null, the remote&#x27;s own.</td></tr>
+<tr><td><code class="name">host</code></td><td></td><td>not set</td><td>The host this repository&#x27;s own host is an instance of, by the name of its adapter: a file of hosts/ beside the tool, without .py. Without it, the adapter is the one named as the host in origin&#x27;s address, and where that has none, what needs the host is refused.</td></tr>
+<tr><td><code class="name">git-cicd</code></td><td><a href="#git-cicd">git-cicd</a></td><td>set here</td><td>A part of the repository with a version of its own, tagged &lt;component&gt;/vX.Y.Z. All its paths are from the repository&#x27;s root.</td></tr>
+<tr><td><code class="name">git-vendored</code></td><td><a href="#git-vendored">git-vendored</a></td><td>set here</td><td>A part of the repository with a version of its own, tagged &lt;component&gt;/vX.Y.Z. All its paths are from the repository&#x27;s root.</td></tr>
+<tr><td><code class="name">git-semver</code></td><td><a href="#git-semver">git-semver</a></td><td>set here</td><td>A part of the repository with a version of its own, tagged &lt;component&gt;/vX.Y.Z. All its paths are from the repository&#x27;s root.</td></tr>
+<tr><td><code class="name">git-docs</code></td><td><a href="#git-docs">git-docs</a></td><td>set here</td><td>A part of the repository with a version of its own, tagged &lt;component&gt;/vX.Y.Z. All its paths are from the repository&#x27;s root.</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd">git-cicd</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">version_file</code></td><td><code>git-cicd/VERSION</code></td><td>set here</td><td>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</td></tr>
+<tr><td><code class="name">files</code></td><td><code>[&quot;git-cicd/git-cicd&quot;, &quot;git-cicd/runners/**&quot;, &quot;git-cicd/facts/**&quot;, &quot;git-cicd/install.json&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;git-cicd/git-host.requires.json&quot;, &quot;git-cicd/templates/jobs.json&quot;, &quot;git-cicd/templates/config.json&quot;, &quot;git-cicd/templates/config.schema&quot;, &quot;git-cicd/templates/jobs.schema&quot;, &quot;git-cicd/templates/jobs.view.json&quot;, &quot;git-cicd/templates/policy.schema&quot;, &quot;git-cicd/templates/policy.view.json&quot;, &quot;git-cicd/templates/requires.schema&quot;, &quot;git-cicd/templates/workspace.schema&quot;]</code></td><td>set here</td><td>The files whose change needs a higher version. Without any, check-bump skips the component. null is none.</td></tr>
+<tr><td><code class="name">updates</code></td><td><code>{}</code></td><td>default</td><td>Each file a bump writes the version into, by path, with how. The version file needs no entry.</td></tr>
+<tr><td><code class="name">changelog</code></td><td><a href="#git-cicd.changelog">git-cicd.changelog</a></td><td>set here</td><td>Its changelog. Without it, enabled and ignore_prefixes are the top level&#x27;s. Its file is &lt;component&gt;/CHANGELOG.md unless it names another.</td></tr>
+</tbody>
+</table>
+<h3 id="git-cicd.changelog">git-cicd.changelog</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">enabled</code></td><td><code>true</code></td><td>set here, as the default</td><td>Whether a bump writes an entry. null is false.</td></tr>
+<tr><td><code class="name">file</code></td><td><code>git-cicd/CHANGELOG.md</code></td><td>set here</td><td>The file. When it does not exist, no entry is written. Without it, CHANGELOG.md, in a component&#x27;s own directory for a component.</td></tr>
+<tr><td><code class="name">ignore_prefixes</code></td><td><code>[]</code></td><td>default</td><td>Commit messages that start with one of these are left out. null is none.</td></tr>
+</tbody>
+</table>
+<h3 id="git-vendored">git-vendored</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">version_file</code></td><td><code>git-vendored/VERSION</code></td><td>set here</td><td>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</td></tr>
+<tr><td><code class="name">files</code></td><td><code>[&quot;git-vendored/install.json&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;git-vendored/git-host.requires.json&quot;, &quot;git-vendored/templates/**&quot;, &quot;git-vendored/docs/**&quot;, &quot;git-vendored/README.md&quot;]</code></td><td>set here</td><td>The files whose change needs a higher version. Without any, check-bump skips the component. null is none.</td></tr>
+<tr><td><code class="name">updates</code></td><td><code>{}</code></td><td>default</td><td>Each file a bump writes the version into, by path, with how. The version file needs no entry.</td></tr>
+<tr><td><code class="name">changelog</code></td><td><a href="#git-vendored.changelog">git-vendored.changelog</a></td><td>set here</td><td>Its changelog. Without it, enabled and ignore_prefixes are the top level&#x27;s. Its file is &lt;component&gt;/CHANGELOG.md unless it names another.</td></tr>
+</tbody>
+</table>
+<h3 id="git-vendored.changelog">git-vendored.changelog</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">enabled</code></td><td><code>true</code></td><td>set here, as the default</td><td>Whether a bump writes an entry. null is false.</td></tr>
+<tr><td><code class="name">file</code></td><td><code>git-vendored/CHANGELOG.md</code></td><td>set here</td><td>The file. When it does not exist, no entry is written. Without it, CHANGELOG.md, in a component&#x27;s own directory for a component.</td></tr>
+<tr><td><code class="name">ignore_prefixes</code></td><td><code>[]</code></td><td>default</td><td>Commit messages that start with one of these are left out. null is none.</td></tr>
+</tbody>
+</table>
+<h3 id="git-semver">git-semver</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">version_file</code></td><td><code>git-semver/VERSION</code></td><td>set here</td><td>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</td></tr>
+<tr><td><code class="name">files</code></td><td><code>[&quot;git-semver/git-semver&quot;, &quot;git-semver/install.json&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;shared/runners/**&quot;, &quot;git-semver/git-host.requires.json&quot;, &quot;git-semver/templates/**&quot;, &quot;git-semver/docs/**&quot;, &quot;git-semver/README.md&quot;]</code></td><td>set here</td><td>The files whose change needs a higher version. Without any, check-bump skips the component. null is none.</td></tr>
+<tr><td><code class="name">updates</code></td><td><code>{}</code></td><td>default</td><td>Each file a bump writes the version into, by path, with how. The version file needs no entry.</td></tr>
+<tr><td><code class="name">changelog</code></td><td><a href="#git-semver.changelog">git-semver.changelog</a></td><td>set here</td><td>Its changelog. Without it, enabled and ignore_prefixes are the top level&#x27;s. Its file is &lt;component&gt;/CHANGELOG.md unless it names another.</td></tr>
+</tbody>
+</table>
+<h3 id="git-semver.changelog">git-semver.changelog</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">enabled</code></td><td><code>true</code></td><td>set here, as the default</td><td>Whether a bump writes an entry. null is false.</td></tr>
+<tr><td><code class="name">file</code></td><td><code>git-semver/CHANGELOG.md</code></td><td>set here</td><td>The file. When it does not exist, no entry is written. Without it, CHANGELOG.md, in a component&#x27;s own directory for a component.</td></tr>
+<tr><td><code class="name">ignore_prefixes</code></td><td><code>[]</code></td><td>default</td><td>Commit messages that start with one of these are left out. null is none.</td></tr>
+</tbody>
+</table>
+<h3 id="git-docs">git-docs</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">version_file</code></td><td><code>git-docs/VERSION</code></td><td>set here</td><td>The file that holds the version, and nothing else: X.Y.Z, three numbers without leading zeros.</td></tr>
+<tr><td><code class="name">files</code></td><td><code>[&quot;git-docs/git-docs&quot;, &quot;git-docs/install.json&quot;, &quot;shared/common.py&quot;, &quot;LICENSE&quot;, &quot;shared/hosts/**&quot;, &quot;git-docs/templates/**&quot;, &quot;git-docs/docs/**&quot;, &quot;git-docs/README.md&quot;]</code></td><td>set here</td><td>The files whose change needs a higher version. Without any, check-bump skips the component. null is none.</td></tr>
+<tr><td><code class="name">updates</code></td><td><code>{}</code></td><td>default</td><td>Each file a bump writes the version into, by path, with how. The version file needs no entry.</td></tr>
+<tr><td><code class="name">changelog</code></td><td><a href="#git-docs.changelog">git-docs.changelog</a></td><td>set here</td><td>Its changelog. Without it, enabled and ignore_prefixes are the top level&#x27;s. Its file is &lt;component&gt;/CHANGELOG.md unless it names another.</td></tr>
+</tbody>
+</table>
+<h3 id="git-docs.changelog">git-docs.changelog</h3>
+<table class="fields">
+<thead><tr><td>Setting</td><td>Value</td><td>From</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr><td><code class="name">enabled</code></td><td><code>true</code></td><td>set here, as the default</td><td>Whether a bump writes an entry. null is false.</td></tr>
+<tr><td><code class="name">file</code></td><td><code>git-docs/CHANGELOG.md</code></td><td>set here</td><td>The file. When it does not exist, no entry is written. Without it, CHANGELOG.md, in a component&#x27;s own directory for a component.</td></tr>
+<tr><td><code class="name">ignore_prefixes</code></td><td><code>[]</code></td><td>default</td><td>Commit messages that start with one of these are left out. null is none.</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer><span>Built by git-docs build-state from commit 35ea056 on 2027-01-02 17:54 UTC</span><span><a href="../../">Reference</a></span><span>git-semver</span></footer>
+</div>
+</body>
+</html>

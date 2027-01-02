@@ -1,0 +1,4 @@
+{"name": "git-cicd", "version": "0.38.0", "repo": "mangimangi/git-tools", "package": "git-cicd", "commit": "f490e88f7f26db7d047ef0868d4ecc63e23e5df5", "allowed": [".vendored/configs/git-cicd.json", ".github/workflows/git-cicd-*.yml"], "generates": [".github/workflows/git-cicd-*.yml"]}
+{"name": "git-docs", "version": "0.16.0", "repo": "mangimangi/git-tools", "package": "git-docs", "commit": "506790e029e50c0212aacd00b46f28521969e5fe", "allowed": [".vendored/configs/git-docs.json"], "generates": []}
+{"name": "git-semver", "version": "0.22.1", "repo": "mangimangi/git-tools", "package": "git-semver", "commit": "9f3f714a8607f03f27d34b49cb32d6ee7da9183e", "allowed": [".vendored/configs/git-semver.json"], "generates": []}
+{"name": "git-vendored", "version": "0.25.3", "repo": "mangimangi/git-tools", "package": "git-vendored", "commit": "9f3f714a8607f03f27d34b49cb32d6ee7da9183e", "allowed": [".vendored/configs/git-vendored.json"], "generates": []}

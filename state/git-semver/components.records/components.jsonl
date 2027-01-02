@@ -1,0 +1,4 @@
+{"name": "git-cicd", "version": "0.39.0", "version_file": "git-cicd/VERSION"}
+{"name": "git-vendored", "version": "0.26.0", "version_file": "git-vendored/VERSION"}
+{"name": "git-semver", "version": "0.23.0", "version_file": "git-semver/VERSION"}
+{"name": "git-docs", "version": "0.17.0", "version_file": "git-docs/VERSION"}

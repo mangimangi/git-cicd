@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tracker: issues schema - git-tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Tools">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="../git-vendored/index.html">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+<a href="index.html" aria-current="page">tracker</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git-tools</a> / <a href="index.html">tracker</a> / <a href="issues.records.html">issues</a> / schema</p>
+<h1>issues schema</h1>
+</div>
+<section class="file">
+<ul class="parts">
+<li><a href="#issues.criterion">A criterion</a></li>
+<li><a href="#issues.dependency">A dependency</a></li>
+</ul>
+<p>A stand-in, with its view, until pearls describes its own records. An issue of this repository, as pearls keeps it.</p>
+<p>Other keys are allowed.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="issues.id"><td><code class="name">id</code></td><td>string</td><td>required</td><td><p><b>Id</b></p>
+<p>What the issue is called everywhere.</p>
+</td></tr>
+<tr id="issues.title"><td><code class="name">title</code></td><td>string</td><td>required</td><td><p><b>Title</b></p>
+<p>The issue in one line.</p>
+</td></tr>
+<tr id="issues.status"><td><code class="name">status</code></td><td>string</td><td>required</td><td><p><b>Status</b></p>
+<p>How far it is.</p>
+<p>For example <code>open</code>, <code>in_progress</code>, <code>implemented</code>, <code>closed</code>.</p>
+</td></tr>
+<tr id="issues.issue_type"><td><code class="name">issue_type</code></td><td>string</td><td>required</td><td><p><b>Type</b></p>
+<p>What kind of work it is.</p>
+<p>For example <code>task</code>, <code>bug</code>, <code>feature</code>, <code>chore</code>, <code>epic</code>.</p>
+</td></tr>
+<tr id="issues.priority"><td><code class="name">priority</code></td><td>integer</td><td></td><td><p><b>Priority</b></p>
+<p>A lower number comes first.</p>
+</td></tr>
+<tr id="issues.parent"><td><code class="name">parent</code></td><td>string</td><td></td><td><p><b>Parent</b></p>
+<p>The issue it is a part of.</p>
+</td></tr>
+<tr id="issues.labels"><td><code class="name">labels</code></td><td>array of string</td><td></td><td><p><b>Labels</b></p>
+</td></tr>
+<tr id="issues.body"><td><code class="name">body</code></td><td>string</td><td></td><td><p><b>Text</b></p>
+<p>What is asked for.</p>
+<p>Markdown.</p>
+</td></tr>
+<tr id="issues.criteria"><td><code class="name">criteria</code></td><td>array of <a href="#issues.criterion">criterion</a></td><td></td><td><p><b>Criteria</b></p>
+<p>What must hold for it to be done.</p>
+</td></tr>
+<tr id="issues.expected_files"><td><code class="name">expected_files</code></td><td>array of object</td><td></td><td><p><b>Expected files</b></p>
+<p>The files it is expected to touch.</p>
+</td></tr>
+<tr id="issues.deps"><td><code class="name">deps</code></td><td>array of <a href="#issues.dependency">dependency</a></td><td></td><td><p><b>Dependencies</b></p>
+<p>The issues it is tied to.</p>
+</td></tr>
+<tr id="issues.references"><td><code class="name">references</code></td><td>array of object</td><td></td><td><p><b>References</b></p>
+<p>The commits it points at.</p>
+</td></tr>
+<tr id="issues.estimates"><td><code class="name">estimates</code></td><td>array of object</td><td></td><td><p><b>Estimates</b></p>
+<p>What it was expected to cost, in tokens.</p>
+</td></tr>
+<tr id="issues.created_at"><td><code class="name">created_at</code></td><td>string</td><td>required</td><td><p><b>Created</b></p>
+</td></tr>
+<tr id="issues.started_at"><td><code class="name">started_at</code></td><td>string</td><td></td><td><p><b>Started</b></p>
+</td></tr>
+<tr id="issues.implemented_at"><td><code class="name">implemented_at</code></td><td>string</td><td></td><td><p><b>Implemented</b></p>
+</td></tr>
+<tr id="issues.commit"><td><code class="name">commit</code></td><td>string</td><td></td><td><p><b>Commit</b></p>
+<p>The commit that implemented it.</p>
+</td></tr>
+<tr id="issues.impl_session"><td><code class="name">impl_session</code></td><td>string</td><td></td><td><p><b>Session</b></p>
+<p>The session that implemented it.</p>
+</td></tr>
+<tr id="issues.evaluation"><td><code class="name">evaluation</code></td><td>object</td><td></td><td><p><b>Evaluation</b></p>
+<p>The last judgement: its verdicts or its scores, and who gave them.</p>
+</td></tr>
+<tr id="issues.evaluation_history"><td><code class="name">evaluation_history</code></td><td>array of object</td><td></td><td><p><b>Earlier evaluations</b></p>
+</td></tr>
+<tr id="issues.closed_at"><td><code class="name">closed_at</code></td><td>string</td><td></td><td><p><b>Closed</b></p>
+</td></tr>
+<tr id="issues.closed_unevaluated"><td><code class="name">closed_unevaluated</code></td><td>string</td><td></td><td><p><b>Closed without an evaluation</b></p>
+<p>Why there was none.</p>
+</td></tr>
+<tr id="issues.close_message"><td><code class="name">close_message</code></td><td>string</td><td></td><td><p><b>Closing message</b></p>
+</td></tr>
+<tr id="issues.archived_at"><td><code class="name">archived_at</code></td><td>string</td><td></td><td><p><b>Archived</b></p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="issues.criterion">A criterion</h3>
+<p>Other keys are allowed.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="issues.criterion.id"><td><code class="name">id</code></td><td>string</td><td></td><td></td></tr>
+<tr id="issues.criterion.text"><td><code class="name">text</code></td><td>string</td><td></td><td></td></tr>
+</tbody>
+</table>
+<h3 id="issues.dependency">A dependency</h3>
+<p>Other keys are allowed.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="issues.dependency.id"><td><code class="name">id</code></td><td>string</td><td></td><td><p>The other issue.</p>
+</td></tr>
+<tr id="issues.dependency.type"><td><code class="name">type</code></td><td>string</td><td></td><td><p>What it is to this one.</p>
+<p>For example <code>blocked_by</code>, <code>blocks</code>.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer><span>Built by git-docs build-state from commit 35ea056 on 2027-01-02 17:54 UTC</span><span><a href="../../">Reference</a></span><span>tracker</span></footer>
+</div>
+</body>
+</html>

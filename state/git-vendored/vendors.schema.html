@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>git-vendored: vendors schema - git-tools</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="bar">
+<a class="mark" href="../index.html">git<span class="dash">-</span>tools</a>
+<nav aria-label="Tools">
+<a href="../git-cicd/index.html">git-cicd</a>
+<a href="index.html" aria-current="page">git-vendored</a>
+<a href="../git-semver/index.html">git-semver</a>
+<a href="../git-docs/index.html">git-docs</a>
+<a href="../tracker/index.html">tracker</a>
+</nav>
+</header>
+<div class="wrap">
+<main>
+<div class="pkg-head">
+<p class="crumb"><a href="../index.html">git-tools</a> / <a href="index.html">git-vendored</a> / <a href="vendors.records.html">vendors</a> / schema</p>
+<h1>vendors schema</h1>
+</div>
+<section class="file">
+<p>A tool that git-vendored has installed in the repository, as `.vendored/install state` hands it over from .vendored/manifests/.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="vendors.name"><td><code class="name">name</code></td><td>string</td><td>required</td><td><p>The name it is registered under.</p>
+</td></tr>
+<tr id="vendors.version"><td><code class="name">version</code></td><td>string</td><td></td><td><p>The version that is installed. An install of an unreleased commit has the name of what was asked for.</p>
+</td></tr>
+<tr id="vendors.repo"><td><code class="name">repo</code></td><td>string</td><td>required</td><td><p>The repository it is installed from: owner/name, or an address git can fetch, shown without its credentials.</p>
+</td></tr>
+<tr id="vendors.package"><td><code class="name">package</code></td><td>string</td><td></td><td><p>Its package, when that repository holds several.</p>
+</td></tr>
+<tr id="vendors.commit"><td><code class="name">commit</code></td><td>string</td><td></td><td><p>The commit of the installed version.</p>
+</td></tr>
+<tr id="vendors.allowed"><td><code class="name">allowed</code></td><td>array of string</td><td>required</td><td><p>Patterns of the files outside its own directory that the vendor may write. The repository may edit them too.</p>
+</td></tr>
+<tr id="vendors.generates"><td><code class="name">generates</code></td><td>array of string</td><td>required</td><td><p>Patterns of the files its own command writes, again after each install, update and removal.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+<footer><span>Built by git-docs build-state from commit 35ea056 on 2027-01-02 17:54 UTC</span><span><a href="../../">Reference</a></span><span>git-vendored</span></footer>
+</div>
+</body>
+</html>
