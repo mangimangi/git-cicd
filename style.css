@@ -152,6 +152,19 @@ pre { overflow-x: auto; overflow-wrap: normal; }
 .fields td:last-child { min-width: 18em; }
 .values { margin: 4px 0; padding-left: 18px; max-width: 66ch; }
 
+/* records: the filters, the list and one record */
+.filters { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 14px;
+  font: 500 13px/1.5 var(--mono); }
+.filters select { display: block; font: inherit; color: inherit;
+  background: var(--paper); border: 1px solid var(--ink); padding: 5px 7px;
+  max-width: 100%; }
+thead button { font: inherit; color: inherit; background: none; border: 0;
+  padding: 0; cursor: pointer; text-align: left; }
+.group td { background: var(--wash); font-weight: 600; }
+#records .doc { padding-top: 0; }
+#records .doc h1 { font-size: 28px; }
+#records td table { margin: 0; border-top-width: 1px; }
+
 .name { font: 600 14.5px/1.5 var(--mono); }
 
 /* the documents of a package */
