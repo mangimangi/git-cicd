@@ -22,12 +22,12 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-docs</h1>
 <p class="sum">Composes and publishes a documentation site from schemas, commands and documents; needs the Python package markdown.</p>
-<div class="facts"><span class="pill solid" title="version">v0.13.0</span><span class="pill quiet" title="count">1 schema</span><span class="pill quiet" title="count">3 references</span><span class="pill quiet" title="count">4 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.14.0</span><span class="pill quiet" title="count">1 schema</span><span class="pill quiet" title="count">3 references</span><span class="pill quiet" title="count">4 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
-<li><a href="#git-docs-json">git-docs.json <span>28</span></a></li>
+<li><a href="#git-docs-json">git-docs.json <span>32</span></a></li>
 <li><a href="#reference">Reference <span>3</span></a></li>
 <li><a href="#guides">Guides <span>4</span></a></li>
 </ol>
@@ -44,7 +44,9 @@
 <li><a href="#git-docs-json.line">A line of text</a></li>
 <li><a href="#git-docs-json.file">A file</a></li>
 <li><a href="#git-docs-json.path">A path</a></li>
-<li><a href="#git-docs-json.directory-2">A place in a branch</a></li>
+<li><a href="#git-docs-json.bucket-2">A bucket</a></li>
+<li><a href="#git-docs-json.endpoint-2">The address of a store</a></li>
+<li><a href="#git-docs-json.directory-2">A place in a branch or a bucket</a></li>
 <li><a href="#git-docs-json.name">A name</a></li>
 <li><a href="#git-docs-json.command">A command</a></li>
 </ul>
@@ -67,10 +69,14 @@
 </td></tr>
 <tr id="git-docs-json.out"><td><code class="name">out</code></td><td><a href="#git-docs-json.path">path</a></td><td><code>_site</code></td><td><p>The directory build writes to; --out names another. It cannot be the root, and is emptied on each build.</p>
 </td></tr>
-<tr id="git-docs-json.branch"><td><code class="name">branch</code></td><td>string</td><td><code>docs</code></td><td><p>The branch of origin publish pushes the site to: a name git takes. publish refuses the default branch and the one it runs on.</p>
+<tr id="git-docs-json.branch"><td><code class="name">branch</code></td><td>string</td><td><code>docs</code></td><td><p>The branch of origin publish pushes the site to: a name git takes. The default holds only without a bucket: with one and no branch written here, the site goes to the bucket alone. publish refuses the default branch and the one it runs on.</p>
 <p>At least 1 character.</p>
 </td></tr>
-<tr id="git-docs-json.directory"><td><code class="name">directory</code></td><td><a href="#git-docs-json.directory-2">directory</a></td><td><code>.</code></td><td><p>Where in the branch the site sits. publish replaces only the files it put there. Two sites in one branch need places where neither has files of the other: the state site in state/ beside this one at the top, when no package is named state.</p>
+<tr id="git-docs-json.bucket"><td><code class="name">bucket</code></td><td><a href="#git-docs-json.bucket-2">bucket</a></td><td></td><td><p>The bucket publish puts the site in, at the prefix and there in directory. With a branch written too, the site goes to both. It needs endpoint.</p>
+</td></tr>
+<tr id="git-docs-json.endpoint"><td><code class="name">endpoint</code></td><td><a href="#git-docs-json.endpoint-2">endpoint</a></td><td></td><td><p>The store that has the bucket, which speaks the S3 protocol. Only with bucket, which needs it.</p>
+</td></tr>
+<tr id="git-docs-json.directory"><td><code class="name">directory</code></td><td><a href="#git-docs-json.directory-2">directory</a></td><td><code>.</code></td><td><p>Where in the branch, and in the bucket below its prefix, the site sits. publish replaces only the files it put there. Two sites in one branch or bucket need places where neither has files of the other: the state site in state/ beside this one at the top, when no package is named state.</p>
 </td></tr>
 <tr id="git-docs-json.links"><td><code class="name">links</code></td><td>array of <a href="#git-docs-json.link">link</a></td><td><code>[]</code></td><td><p>Links in the footer of every page of the site, in this order.</p>
 </td></tr>
@@ -138,10 +144,14 @@
 </td></tr>
 <tr id="git-docs-json.state-2.out"><td><code class="name">out</code></td><td><a href="#git-docs-json.path">path</a></td><td><code>_state</code></td><td><p>The directory build-state writes to; --out names another. It cannot be the root or the out of the other site, and is emptied on each build.</p>
 </td></tr>
-<tr id="git-docs-json.state-2.branch"><td><code class="name">branch</code></td><td>string</td><td></td><td><p>The branch of origin publish-state pushes the site to, by the rules of the other site&#x27;s branch, which it may be. Without it, publish-state is refused.</p>
+<tr id="git-docs-json.state-2.branch"><td><code class="name">branch</code></td><td>string</td><td></td><td><p>The branch of origin publish-state pushes the site to, by the rules of the other site&#x27;s branch, which it may be. There is no default: without it the site goes to the bucket alone, and without both publish-state is refused.</p>
 <p>At least 1 character.</p>
 </td></tr>
-<tr id="git-docs-json.state-2.directory"><td><code class="name">directory</code></td><td><a href="#git-docs-json.directory-2">directory</a></td><td><code>.</code></td><td><p>Where in its branch the state site sits. publish-state replaces only the files it put there.</p>
+<tr id="git-docs-json.state-2.bucket"><td><code class="name">bucket</code></td><td><a href="#git-docs-json.bucket-2">bucket</a></td><td></td><td><p>The bucket publish-state puts the site in, at the prefix and there in directory. It may be the other site&#x27;s. With a branch too, the site goes to both. It needs endpoint.</p>
+</td></tr>
+<tr id="git-docs-json.state-2.endpoint"><td><code class="name">endpoint</code></td><td><a href="#git-docs-json.endpoint-2">endpoint</a></td><td></td><td><p>The store that has the bucket, which speaks the S3 protocol. Only with bucket, which needs it.</p>
+</td></tr>
+<tr id="git-docs-json.state-2.directory"><td><code class="name">directory</code></td><td><a href="#git-docs-json.directory-2">directory</a></td><td><code>.</code></td><td><p>Where in its branch, and in its bucket below the prefix, the state site sits. publish-state replaces only the files it put there.</p>
 </td></tr>
 <tr id="git-docs-json.state-2.links"><td><code class="name">links</code></td><td>array of <a href="#git-docs-json.link">link</a></td><td><code>[]</code></td><td><p>Links in the footer of every page of the state site, in this order.</p>
 </td></tr>
@@ -173,8 +183,18 @@
 <p>At least 1 character.</p>
 <p>For example <code>build/site</code>.</p>
 <p>Type: string.</p>
-<h3 id="git-docs-json.directory-2">A place in a branch</h3>
-<p>A path from the top of the branch, without a .. segment; . is the top. A site that is given another place leaves its files at the old one.</p>
+<h3 id="git-docs-json.bucket-2">A bucket</h3>
+<p>s3://name, or s3://name/prefix without a slash at the end. A segment of the prefix has letters, digits, dots, dashes and underscores, and does not begin with a dot.</p>
+<p>Matches <code>^s3://[a-z0-9][a-z0-9.-]*[a-z0-9](/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$</code>.</p>
+<p>For example <code>s3://my-sites/my-tool</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-docs-json.endpoint-2">The address of a store</h3>
+<p>https:// and the host, without a path.</p>
+<p>Matches <code>^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$</code>.</p>
+<p>For example <code>https://nyc3.digitaloceanspaces.com</code>.</p>
+<p>Type: string.</p>
+<h3 id="git-docs-json.directory-2">A place in a branch or a bucket</h3>
+<p>A path from the top of the branch or the bucket&#x27;s prefix, without a .. segment; . is the top. A site that is given another place leaves its files at the old one.</p>
 <p>At least 1 character.</p>
 <p>For example <code>state</code>.</p>
 <p>Type: string.</p>
@@ -209,7 +229,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.13.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.14.0</span></footer>
 </div>
 </body>
 </html>

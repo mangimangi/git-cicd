@@ -31,9 +31,10 @@ reference their commands write and their documents.
 positional arguments:
   COMMAND
     build          write the site
-    publish        build the site and push it to a branch of origin
+    publish        build the site and put it in a branch of origin or a bucket
     build-state    write the site of how the repository is set up
-    publish-state  build that site and push it to a branch of origin
+    publish-state  build that site and put it in a branch of origin or a
+                   bucket
     check-config   check a config against its schema
     docs           write git-docs's reference
 
@@ -60,11 +61,15 @@ FILES
       non-empty directory without .git-docs is refused
   &lt;branch&gt; of origin
       publish, publish-state: the site is put in its directory of the
-      config's branch (default docs) or state.branch, in one commit on its
-      history. .git-docs there lists the site's files: those it has no
-      longer are removed, and nothing else. At the top are the empty files
-      the host needs to serve the branch as it is. The checkout is left as
-      it is
+      config's branch (default docs, or none beside a bucket) or
+      state.branch, in one commit on its history. .git-docs there lists the
+      site's files: those it has no longer are removed, and nothing else. At
+      the top are the empty files the host needs to serve the branch as it
+      is. The checkout is left as it is
+  &lt;bucket&gt; of &lt;endpoint&gt;
+      publish, publish-state: the site is put in its directory below the
+      prefix of the config's bucket or state.bucket, when there is one, by
+      the same rule of .git-docs
   &lt;state.tools&gt;
       build-state, publish-state: each tool's command, run in order from the
       repository's root, with a temporary directory of its own as the last
@@ -129,7 +134,9 @@ Build the site as build does, in a temporary directory, and push it to its
 directory of the config's branch of origin as one commit on top of its
 history, never forced; what else the branch holds stays, and when it already
 holds the site nothing is pushed. Pushes with the token in $CICD_WRITE_TOKEN,
-offered to an https:// origin only. Needs the Python package markdown.
+offered to an https:// origin only. With a bucket in the config, put it there,
+with the access key in $DOCS_BUCKET_KEY_ID and $DOCS_BUCKET_SECRET; with a
+branch too, to both. Needs the Python package markdown.
 
 options:
   -h, --help       show this help message and exit
@@ -153,17 +160,22 @@ FILES
       site
   &lt;branch&gt; of origin
       publish, publish-state: the site is put in its directory of the
-      config's branch (default docs) or state.branch, in one commit on its
-      history. .git-docs there lists the site's files: those it has no
-      longer are removed, and nothing else. At the top are the empty files
-      the host needs to serve the branch as it is. The checkout is left as
-      it is
+      config's branch (default docs, or none beside a bucket) or
+      state.branch, in one commit on its history. .git-docs there lists the
+      site's files: those it has no longer are removed, and nothing else. At
+      the top are the empty files the host needs to serve the branch as it
+      is. The checkout is left as it is
+  &lt;bucket&gt; of &lt;endpoint&gt;
+      publish, publish-state: the site is put in its directory below the
+      prefix of the config's bucket or state.bucket, when there is one, by
+      the same rule of .git-docs
 
 EXIT STATUS
   0  the site was published, or the branch already holds it
   1  a command failed or wrote a file that is not &lt;slug&gt;.md with front
-     matter, CICD_WRITE_TOKEN is not set, or git could not read or push to
-     origin
+     matter, CICD_WRITE_TOKEN or the bucket's key is not set, git could not
+     read or push to origin, or the store did not take a request. Of a
+     branch and a bucket, the other is tried all the same
   2  origin's host has no adapter, the branch is refused (the default
      branch, the branch this runs on, or the default branch cannot be read),
      the config or a file it names is invalid (one error per line), markdown
@@ -210,9 +222,9 @@ EXIT STATUS
 <h2 id="git-docs-publish-state">git-docs publish-state</h2>
 <pre><code class="language-text">usage: git-docs publish-state [-h] [--config CONFIG]
 
-Build the site as build-state does and push it as publish does, to the
-directory and branch the config's state names. Needs the Python package
-markdown.
+Build the site as build-state does and publish it as publish does, to the
+directory of the branch, the bucket or both that the config's state names.
+Needs the Python package markdown.
 
 options:
   -h, --help       show this help message and exit
@@ -232,21 +244,27 @@ FILES
       config.schema, or both
   &lt;branch&gt; of origin
       publish, publish-state: the site is put in its directory of the
-      config's branch (default docs) or state.branch, in one commit on its
-      history. .git-docs there lists the site's files: those it has no
-      longer are removed, and nothing else. At the top are the empty files
-      the host needs to serve the branch as it is. The checkout is left as
-      it is
+      config's branch (default docs, or none beside a bucket) or
+      state.branch, in one commit on its history. .git-docs there lists the
+      site's files: those it has no longer are removed, and nothing else. At
+      the top are the empty files the host needs to serve the branch as it
+      is. The checkout is left as it is
+  &lt;bucket&gt; of &lt;endpoint&gt;
+      publish, publish-state: the site is put in its directory below the
+      prefix of the config's bucket or state.bucket, when there is one, by
+      the same rule of .git-docs
 
 EXIT STATUS
   0  the site was published
   1  a tool's command failed, wrote nothing or wrote a file that is refused,
-     a config.json does not fit its config.schema, CICD_WRITE_TOKEN is not
-     set, or git could not read or push to origin; nothing was published
-  2  the config is invalid or names no state.branch or no tool in
-     state.tools, the branch is refused as publish refuses it, origin's host
-     has no adapter, the repository has no commit, markdown is not
-     installed, or the command line is wrong
+     a config.json does not fit its config.schema, and nothing was
+     published; or CICD_WRITE_TOKEN or the bucket's key is not set, git
+     could not read or push to origin, or the store did not take a request,
+     and of a branch and a bucket the other was tried all the same
+  2  the config is invalid or names no state.branch and no state.bucket or
+     no tool in state.tools, the branch is refused as publish refuses it,
+     origin's host has no adapter, the repository has no commit, markdown is
+     not installed, or the command line is wrong
 </code></pre>
 <h2 id="git-docs-check-config">git-docs check-config</h2>
 <pre><code class="language-text">usage: git-docs check-config [-h] &lt;schema&gt; &lt;file&gt;
@@ -299,7 +317,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.13.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.14.0</span></footer>
 </div>
 </body>
 </html>

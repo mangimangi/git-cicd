@@ -25,7 +25,7 @@
 <strong>this</strong> repository uses its tools. It has a section for each tool, with the values in the tool's config beside their
 meaning, and whatever else the tool knows about the repository.</p>
 <p>It is a site of its own, because it tells more than the other: publish it only where everything on it may be read.
-<a href="publishing.html#two-sites-in-one-branch"><code>git-docs publish-state</code></a> does that, and <code>publish</code> does not touch it. git-docs knows no tool: each one has a command that writes its state, and your own software
+<a href="publishing.html"><code>git-docs publish-state</code></a> does that, to a branch, <a href="publishing.html#to-a-bucket">a bucket</a> or both, and <code>publish</code> does not touch it. git-docs knows no tool: each one has a command that writes its state, and your own software
 can have one too.</p>
 <h2 id="a-complete-example">A complete example</h2>
 <p>A tool has its config in <code>my-tool/config.json</code>:</p>
@@ -125,7 +125,7 @@ and marks each such setting. A key the schema does not describe is wrong unless 
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.13.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.14.0</span></footer>
 </div>
 </body>
 </html>
