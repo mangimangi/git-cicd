@@ -22,12 +22,13 @@
 <p class="crumb"><a href="../index.html">git-tools</a> / package</p>
 <h1>git-docs</h1>
 <p class="sum">Composes and publishes a documentation site from schemas, commands and documents; needs the Python package markdown.</p>
-<div class="facts"><span class="pill solid" title="version">v0.15.0</span><span class="pill quiet" title="count">1 schema</span><span class="pill quiet" title="count">3 references</span><span class="pill quiet" title="count">4 guides</span></div>
+<div class="facts"><span class="pill solid" title="version">v0.16.0</span><span class="pill quiet" title="count">2 schemas</span><span class="pill quiet" title="count">3 references</span><span class="pill quiet" title="count">4 guides</span></div>
 </div>
 <div class="cols">
 <aside class="toc" aria-label="On this page">
 <ol>
 <li><a href="#git-docs-json">git-docs.json <span>32</span></a></li>
+<li><a href="#the-view-of-records">The view of records <span>12</span></a></li>
 <li><a href="#reference">Reference <span>3</span></a></li>
 <li><a href="#guides">Guides <span>4</span></a></li>
 </ol>
@@ -164,7 +165,7 @@
 <tbody>
 <tr id="git-docs-json.state_tool.name"><td><code class="name">name</code></td><td><a href="#git-docs-json.name">name</a></td><td>required</td><td><p>The name of its section, which is also its directory on the site. No two tools have the same.</p>
 </td></tr>
-<tr id="git-docs-json.state_tool.command"><td><code class="name">command</code></td><td><a href="#git-docs-json.command">command</a></td><td>required</td><td><p>The command that writes its state: Markdown files &lt;slug&gt;.md, config.json with config.schema, or both.</p>
+<tr id="git-docs-json.state_tool.command"><td><code class="name">command</code></td><td><a href="#git-docs-json.command">command</a></td><td>required</td><td><p>The command that writes its state: Markdown files &lt;slug&gt;.md, config.json with config.schema, and records with their schema and view.</p>
 </td></tr>
 </tbody>
 </table>
@@ -209,6 +210,72 @@
 <p>For example <code>[&quot;ci/my-docs.sh&quot;, &quot;--all&quot;]</code>.</p>
 <p>Type: array of string.</p>
 </section>
+<section class="file" id="the-view-of-records">
+<header><h2>The view of records</h2><span class="path">git-docs/templates/view.schema</span></header>
+<ul class="parts">
+<li><a href="#the-view-of-records.sort-2">An order</a></li>
+<li><a href="#the-view-of-records.link">A link</a></li>
+<li><a href="#the-view-of-records.field">A field</a></li>
+<li><a href="#the-view-of-records.fields">Fields</a></li>
+</ul>
+<p>The file &lt;kind&gt;.view.json: how the state site shows a kind of record. Every field it names is one at the top level of a record, which the kind&#x27;s schema describes.</p>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="the-view-of-records.id"><td><code class="name">id</code></td><td><a href="#the-view-of-records.field">field</a></td><td>required</td><td><p>The field that identifies a record: text or a whole number, which no other record of the kind has. It is the record&#x27;s address on the kind&#x27;s page.</p>
+</td></tr>
+<tr id="the-view-of-records.title"><td><code class="name">title</code></td><td><a href="#the-view-of-records.field">field</a></td><td></td><td><p>The field shown as a record&#x27;s name, in the list and above the record. Without it, the id.</p>
+</td></tr>
+<tr id="the-view-of-records.columns"><td><code class="name">columns</code></td><td><a href="#the-view-of-records.fields">fields</a></td><td><code>[]</code></td><td><p>The fields shown in the list, in this order. The title comes first when it is not among them.</p>
+</td></tr>
+<tr id="the-view-of-records.filters"><td><code class="name">filters</code></td><td><a href="#the-view-of-records.fields">fields</a></td><td><code>[]</code></td><td><p>The fields a reader can filter the list by, each one with few distinct values.</p>
+</td></tr>
+<tr id="the-view-of-records.sort"><td><code class="name">sort</code></td><td><a href="#the-view-of-records.sort-2">sort</a></td><td></td><td><p>How the list is ordered at first. Without it, as the files are, by their names.</p>
+</td></tr>
+<tr id="the-view-of-records.group"><td><code class="name">group</code></td><td><a href="#the-view-of-records.field">field</a></td><td></td><td><p>The field the list is grouped by. Without it, the list is one.</p>
+</td></tr>
+<tr id="the-view-of-records.totals"><td><code class="name">totals</code></td><td><a href="#the-view-of-records.fields">fields</a></td><td><code>[]</code></td><td><p>The fields, each a number by the schema, summed over the records the filters leave.</p>
+</td></tr>
+<tr id="the-view-of-records.links"><td><code class="name">links</code></td><td>array of <a href="#the-view-of-records.link">link</a></td><td><code>[]</code></td><td><p>The fields that hold the id of a record, of this kind or another. Of two entries for one field, the first whose kind is on the site counts.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="the-view-of-records.sort-2">An order</h3>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="the-view-of-records.sort-2.field"><td><code class="name">field</code></td><td><a href="#the-view-of-records.field">field</a></td><td>required</td><td><p>The field to order by. A record without it comes last.</p>
+</td></tr>
+<tr id="the-view-of-records.sort-2.direction"><td><code class="name">direction</code></td><td>string</td><td><code>ascending</code></td><td><p>Which end comes first.</p>
+<ul class="values">
+<li><code>ascending</code></li>
+<li><code>descending</code></li>
+</ul>
+</td></tr>
+</tbody>
+</table>
+<h3 id="the-view-of-records.link">A link</h3>
+<p>Any other key is refused.</p>
+<table class="fields">
+<thead><tr><td>Field</td><td>Type</td><td>Default</td><td>Meaning</td></tr></thead>
+<tbody>
+<tr id="the-view-of-records.link.field"><td><code class="name">field</code></td><td><a href="#the-view-of-records.field">field</a></td><td>required</td><td><p>The field of this record that holds the other&#x27;s id.</p>
+</td></tr>
+<tr id="the-view-of-records.link.to"><td><code class="name">to</code></td><td>string</td><td>required</td><td><p>The kind of the other record. When no tool of the site has that kind, the value is shown as plain text.</p>
+<p>For example <code>issues</code>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="the-view-of-records.field">A field</h3>
+<p>The name of a field of the record.</p>
+<p>For example <code>status</code>.</p>
+<p>Type: string.</p>
+<h3 id="the-view-of-records.fields">Fields</h3>
+<p>No two the same.</p>
+<p>Type: array of <a href="#the-view-of-records.field">field</a>.</p>
+</section>
 <section class="file" id="reference">
 <header><h2>Reference</h2></header>
 <ul class="links">
@@ -229,7 +296,7 @@
 </div>
 </div>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.16.0</span></footer>
 </div>
 </body>
 </html>

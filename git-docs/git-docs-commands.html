@@ -74,10 +74,13 @@ FILES
       build-state, publish-state: each tool's command, run in order from the
       repository's root, with a temporary directory of its own as the last
       argument, into which it writes &lt;slug&gt;.md documents, config.json with
-      config.schema, or both
+      config.schema, and &lt;kind&gt;.records, &lt;kind&gt;.schema, &lt;kind&gt;.view.json
+      together
   &lt;state.out&gt;
       build-state: emptied and rewritten, as &lt;out&gt; is (default: the config's
       state.out, _state)
+  templates/view.schema, templates/records.js
+      what a view may say, and the script that shows records
 
 EXIT STATUS
   0  the site was written, or published (or nothing had changed)
@@ -185,9 +188,9 @@ EXIT STATUS
 <pre><code class="language-text">usage: git-docs build-state [-h] [--out DIR] [--config CONFIG]
 
 Run the command of each tool in the config's state, then write a site with a
-section for each: its settings in this repository beside their meaning, and
-the documents it wrote. Every page names the commit it was built from and
-when. Needs the Python package markdown.
+section for each: its settings in this repository beside their meaning, its
+records as a list, and the documents it wrote. Every page names the commit it
+was built from and when. Needs the Python package markdown.
 
 options:
   -h, --help       show this help message and exit
@@ -206,15 +209,18 @@ FILES
       build-state, publish-state: each tool's command, run in order from the
       repository's root, with a temporary directory of its own as the last
       argument, into which it writes &lt;slug&gt;.md documents, config.json with
-      config.schema, or both
+      config.schema, and &lt;kind&gt;.records, &lt;kind&gt;.schema, &lt;kind&gt;.view.json
+      together
   &lt;state.out&gt;
       build-state: emptied and rewritten, as &lt;out&gt; is (default: the config's
       state.out, _state)
+  templates/view.schema, templates/records.js
+      what a view may say, and the script that shows records
 
 EXIT STATUS
   0  the site was written
-  1  a tool's command failed, wrote nothing or wrote a file that is refused,
-     and no site was written; or a config.json does not fit its
+  1  a tool's command failed, wrote nothing or wrote a file or a record that
+     is refused, and no site was written; or a config.json does not fit its
      config.schema, and the site was written and shows it
   2  the config is invalid or names no tool in state.tools, the repository
      has no commit, markdown is not installed, or the command line is wrong
@@ -241,7 +247,8 @@ FILES
       build-state, publish-state: each tool's command, run in order from the
       repository's root, with a temporary directory of its own as the last
       argument, into which it writes &lt;slug&gt;.md documents, config.json with
-      config.schema, or both
+      config.schema, and &lt;kind&gt;.records, &lt;kind&gt;.schema, &lt;kind&gt;.view.json
+      together
   &lt;branch&gt; of origin
       publish, publish-state: the site is put in its directory of the
       config's branch (default docs, or none beside a bucket) or
@@ -256,9 +263,9 @@ FILES
 
 EXIT STATUS
   0  the site was published
-  1  a tool's command failed, wrote nothing or wrote a file that is refused,
-     a config.json does not fit its config.schema, and nothing was
-     published; or CICD_WRITE_TOKEN or the bucket's key is not set, git
+  1  a tool's command failed, wrote nothing or wrote a file or a record that
+     is refused, a config.json does not fit its config.schema, and nothing
+     was published; or CICD_WRITE_TOKEN or the bucket's key is not set, git
      could not read or push to origin, or the store did not take a request,
      and of a branch and a bucket the other was tried all the same
   2  the config is invalid or names no state.branch and no state.bucket or
@@ -317,7 +324,7 @@ EXIT STATUS
 </code></pre>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.16.0</span></footer>
 </div>
 </body>
 </html>

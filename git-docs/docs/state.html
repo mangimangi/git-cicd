@@ -23,7 +23,7 @@
 <h1 id="the-state-of-a-repository">The state of a repository</h1>
 <p>The site of <code>git-docs build</code> says what each tool is. <code>git-docs build-state</code> writes a second one, "Repository state": how
 <strong>this</strong> repository uses its tools. It has a section for each tool, with the values in the tool's config beside their
-meaning, and whatever else the tool knows about the repository.</p>
+meaning, its records as a list, and whatever else the tool knows about the repository.</p>
 <p>It is a site of its own, because it tells more than the other: publish it only where everything on it may be read.
 <a href="publishing.html"><code>git-docs publish-state</code></a> does that, to a branch, <a href="publishing.html#to-a-bucket">a bucket</a> or both, and <code>publish</code> does not touch it. git-docs knows no tool: each one has a command that writes its state, and your own software
 can have one too.</p>
@@ -70,6 +70,44 @@ cp my-tool/config.json my-tool/config.schema &quot;$1/&quot;
 }
 </code></pre>
 <p><code>git-docs build-state</code> then writes <code>_state/</code>: open <code>_state/index.html</code>. Add <code>/_state/</code> to <code>.gitignore</code>.</p>
+<h2 id="records-an-example">Records: an example</h2>
+<p>The tool above also keeps a list of its runs, one JSON object per line, in <code>my-tool/runs.jsonl</code>:</p>
+<pre><code class="language-jsonl">{&quot;id&quot;: &quot;1&quot;, &quot;job&quot;: &quot;test&quot;, &quot;result&quot;: &quot;passed&quot;, &quot;seconds&quot;: 41}
+{&quot;id&quot;: &quot;2&quot;, &quot;job&quot;: &quot;test&quot;, &quot;result&quot;: &quot;failed&quot;, &quot;seconds&quot;: 12, &quot;again&quot;: &quot;1&quot;, &quot;log&quot;: &quot;`make test` ended with **2**.&quot;}
+</code></pre>
+<p>What each field is, in <code>my-tool/runs.schema</code>:</p>
+<pre><code class="language-json">{
+  &quot;$schema&quot;: &quot;https://json-schema.org/draft/2020-12/schema&quot;,
+  &quot;type&quot;: &quot;object&quot;,
+  &quot;required&quot;: [&quot;id&quot;, &quot;job&quot;, &quot;result&quot;],
+  &quot;properties&quot;: {
+    &quot;id&quot;: {&quot;type&quot;: &quot;string&quot;},
+    &quot;job&quot;: {&quot;title&quot;: &quot;Job&quot;, &quot;type&quot;: &quot;string&quot;},
+    &quot;result&quot;: {&quot;title&quot;: &quot;Result&quot;, &quot;enum&quot;: [&quot;passed&quot;, &quot;failed&quot;]},
+    &quot;seconds&quot;: {&quot;title&quot;: &quot;Seconds&quot;, &quot;type&quot;: &quot;number&quot;, &quot;description&quot;: &quot;How long it took.&quot;},
+    &quot;again&quot;: {&quot;title&quot;: &quot;Repeats&quot;, &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;The run it repeats.&quot;},
+    &quot;log&quot;: {&quot;title&quot;: &quot;Log&quot;, &quot;type&quot;: &quot;string&quot;, &quot;contentMediaType&quot;: &quot;text/markdown&quot;}
+  }
+}
+</code></pre>
+<p>How they are shown, in <code>my-tool/runs.view.json</code>; <a href="../index.html#the-view-of-records">its schema</a> says what each key is:</p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;id&quot;,
+  &quot;columns&quot;: [&quot;id&quot;, &quot;job&quot;, &quot;result&quot;, &quot;seconds&quot;],
+  &quot;filters&quot;: [&quot;result&quot;],
+  &quot;sort&quot;: {&quot;field&quot;: &quot;seconds&quot;, &quot;direction&quot;: &quot;descending&quot;},
+  &quot;totals&quot;: [&quot;seconds&quot;],
+  &quot;links&quot;: [{&quot;field&quot;: &quot;again&quot;, &quot;to&quot;: &quot;runs&quot;}]
+}
+</code></pre>
+<p>And these lines at the end of <code>my-tool/state.sh</code> hand them over:</p>
+<pre><code class="language-bash">mkdir &quot;$1/runs.records&quot;
+cp my-tool/runs.jsonl &quot;$1/runs.records/&quot;
+cp my-tool/runs.schema my-tool/runs.view.json &quot;$1/&quot;
+</code></pre>
+<p>The section now has a page <code>runs</code>: the list, and each run in full at an address of its own, <code>runs.records.html#2</code>. The
+page reads its data from the site, which a browser does not do from disk: run <code>python3 -m http.server -d _state</code> and
+open the address it prints.</p>
 <h2 id="what-a-command-writes">What a command writes</h2>
 <p>It is run as <a href="site.html#what-a-command-does">the commands of a package</a> are, with an empty directory of its own as its
 last argument. It may write there:</p>
@@ -79,7 +117,15 @@ last argument. It may write there:</p>
 <li><strong><code>config.json</code> and <code>config.schema</code></strong>: the tool's settings in this repository, as JSON, and their JSON Schema, of
   <a href="site.html#a-schema-on-the-site">the words git-docs knows</a>. Both or neither. They become the section's first page. A
   tool whose config is YAML writes it as JSON.</li>
+<li><strong>Records of a kind</strong>, named by their files, where <code>&lt;kind&gt;</code> is a slug other than <code>config</code>. All three, or none:</li>
+<li><strong><code>&lt;kind&gt;.records/</code></strong>: files <code>*.jsonl</code>, each line a record. Together they are one list, and they are published as
+    they are.</li>
+<li><strong><code>&lt;kind&gt;.schema</code></strong>: the JSON Schema of one record, of the same words. Each field at its top level may also have a
+    <code>title</code>, its name on the page, and <code>"contentMediaType": "text/markdown"</code>, by which its text is shown as Markdown.</li>
+<li><strong><code>&lt;kind&gt;.view.json</code></strong>: <a href="../index.html#the-view-of-records">how they are shown</a>.</li>
 </ul>
+<p>A view links to the records of any tool of the site by their kind, so neither tool names the other. Without that kind
+  on the site, the value is plain text.</p>
 <p><strong>Values are shown as they are, and git-docs looks for no secret in them.</strong> A command must not write one: it leaves the
 value out, or puts a word in its place.</p>
 <h2 id="what-the-settings-page-shows">What the settings page shows</h2>
@@ -118,14 +164,17 @@ and marks each such setting. A key the schema does not describe is wrong unless 
 <p>Each fails the build, with a line that names the tool, and nothing is written:</p>
 <ul>
 <li>a command that fails or writes nothing; what it printed is shown;</li>
-<li>any other file: HTML, a stylesheet, a script, an image, a directory. All sections have one look, which is git-docs's;</li>
+<li>any other file: HTML, a stylesheet, a script, an image, another directory. All sections have one look, which is git-docs's;</li>
 <li>a document without <code>name</code> and <code>description</code>, or one named <code>index.md</code>, which is the section's own page;</li>
 <li>one of <code>config.json</code> and <code>config.schema</code> without the other, or one that is not JSON;</li>
-<li>a schema git-docs cannot show whole.</li>
+<li>a schema git-docs cannot show whole;</li>
+<li>one or two of the three of a kind of record, or a kind that another tool writes too;</li>
+<li>a record that is not JSON or does not fit its schema, with its file and line, and two records with one id;</li>
+<li>a view that names a field the schema does not describe, or a total of one that is no number.</li>
 </ul>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.15.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../../license.html">MIT License</a></span><span>git-docs 0.16.0</span></footer>
 </div>
 </body>
 </html>
