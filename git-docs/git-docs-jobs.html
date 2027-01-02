@@ -67,9 +67,53 @@
 </tr>
 </tbody>
 </table>
+<h2 id="publish-state">publish-state</h2>
+<p>Publish State</p>
+<table>
+<thead>
+<tr>
+<td>What</td>
+<td>Value</td>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Triggers</td>
+<td><code>merge</code></td>
+</tr>
+<tr>
+<td>By hand</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>In a local check</td>
+<td>no: a check runs <code>open</code> jobs</td>
+</tr>
+<tr>
+<td>Branches</td>
+<td><code>main</code></td>
+</tr>
+<tr>
+<td>Paths</td>
+<td>none: any change outside <code>needs_nothing</code> affects it</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td><code>CICD_WRITE_TOKEN</code></td>
+</tr>
+<tr>
+<td>Setup</td>
+<td><code>.vendored/pkg/git-docs/setup-docs.sh</code></td>
+</tr>
+<tr>
+<td>Step</td>
+<td><code>.vendored/pkg/git-docs/git-docs publish-state</code></td>
+</tr>
+</tbody>
+</table>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.12.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.13.0</span></footer>
 </div>
 </body>
 </html>

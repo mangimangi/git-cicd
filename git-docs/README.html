@@ -29,6 +29,7 @@ git-docs renders them, runs the commands, and lays it all out as one static site
   host, so it can be served from anywhere. The same inputs give the same bytes.</li>
 <li><strong><code>git-docs publish</code></strong> builds it and pushes it to a branch, which your host can serve.</li>
 <li><strong><code>git-docs build-state</code></strong> writes a second site: <a href="docs/state.html">how this repository is set up</a>, as its tools tell it.</li>
+<li><strong><code>git-docs publish-state</code></strong> builds that one and pushes it, to the same branch or another.</li>
 <li><strong><code>git-docs check-config</code></strong> <a href="docs/site.html#checking-a-config">checks a config</a> against its schema.</li>
 </ul>
 <p>It is one Python script and needs <span>Python, git and the package markdown</span>.
@@ -74,7 +75,7 @@ CICD_WRITE_TOKEN=&lt;token&gt; .vendored/pkg/git-docs/git-docs publish    # push
 </tr>
 <tr>
 <td><a href="docs/publishing.html">Publishing</a></td>
-<td>to a branch, the job for git-cicd, delivering it elsewhere, what is particular to a host</td>
+<td>to a branch, two sites in one branch, the jobs for git-cicd, delivering it elsewhere, what is particular to a host</td>
 </tr>
 <tr>
 <td><a href="docs/state.html">The state of a repository</a></td>
@@ -91,7 +92,7 @@ CICD_WRITE_TOKEN=&lt;token&gt; .vendored/pkg/git-docs/git-docs publish    # push
 is <a href="../license.html">MIT</a>; the fonts in a site have <a href="docs/site.html#the-fonts">their own</a>.</p>
 </article>
 </main>
-<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.12.0</span></footer>
+<footer><span>Built by git-docs build</span><span><a href="../license.html">MIT License</a></span><span>git-docs 0.13.0</span></footer>
 </div>
 </body>
 </html>
