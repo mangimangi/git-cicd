@@ -1,8 +1,8 @@
 # Publishing the site
 
 `git-docs build` writes a directory of plain files that link to each other by relative paths. It can be served from
-anywhere: any web server, any path of one, or a disk. **`git-docs publish` is one way to deliver it**, to a branch of
-`origin`. For any other, [deliver the directory yourself](#delivering-it-elsewhere).
+anywhere: any web server, any path of one, or a disk. **`git-docs publish` delivers it** to a branch of `origin`, to a
+[bucket](#to-a-bucket), or to both. For any other way, [deliver the directory yourself](#delivering-it-elsewhere).
 
 ## To a branch
 
@@ -38,6 +38,83 @@ site: what is listed there and is no longer written goes, and all else in the br
 place, so a site that is given another `directory` or `branch` leaves its files at the old place. Remove them by hand,
 `.git-docs` too.
 
+## To a bucket
+
+A bucket is a place in a store that speaks the S3 protocol. Two settings name it, at the top level for `git-docs publish`
+and inside `state` for `git-docs publish-state`: [`bucket`](../templates/config.schema#/properties/bucket) and
+[`endpoint`](../templates/config.schema#/properties/endpoint). The site is put at the bucket's prefix and, inside it, in
+the site's `directory`.
+
+- **With `bucket` and no `branch` written, the site goes to the bucket alone**: the default of the top-level `branch`
+  holds only without a bucket. With both written it goes to both. Each is tried, and when one fails the command fails and
+  names it.
+- **The access key is `DOCS_BUCKET_KEY_ID` and `DOCS_BUCKET_SECRET`.** It must be able to read, write and delete objects
+  in the bucket, and on AWS to list it, since a store may answer "forbidden" for a missing file otherwise. Neither is
+  printed. A bucket alone needs no `CICD_WRITE_TOKEN` and no `origin`.
+
+### An example: DigitalOcean Spaces
+
+The reference site stays in the branch `docs`; the state site goes to the Space `my-sites` in `nyc3`, below `my-tool`. In
+`.vendored/configs/git-docs.json`, beside the `title` and `packages` it has:
+
+```json
+"branch": "docs",
+"state": {
+  "tools": [{"name": "my-tool", "command": ["my-tool/state.sh"]}],
+  "bucket": "s3://my-sites/my-tool",
+  "endpoint": "https://nyc3.digitaloceanspaces.com"
+}
+```
+
+The endpoint is that of the region, without the Space's name. Make an access key for the Space that may read, write and
+delete, then, from a shell:
+
+```bash
+DOCS_BUCKET_KEY_ID=<key> DOCS_BUCKET_SECRET=<secret> .vendored/pkg/git-docs/git-docs publish-state
+```
+
+The front page is then the object `my-tool/index.html` of the Space. On each merge [a job](#a-job-for-a-bucket) does it.
+
+Two sites can share a bucket as they share [a branch](#two-sites-in-one-branch): each in its own prefix or `directory`,
+where neither has files of the other.
+
+### Who may read it
+
+**git-docs says nothing about it**: it sends no access rule with a file. A bucket stores; its own policy and what stands
+in front of it decide who reads. Check both before the first publish of a site that is not for everyone. What serves the
+bucket must also answer a directory's address with its `index.html`, if such addresses are to work.
+
+### What differs from a branch
+
+| | A branch | A bucket |
+|---|---|---|
+| What a publish removes | what the site's `.git-docs` there lists and the new site has not | the same |
+| A reader sees | the old site or the new one | for a moment, files of both |
+| History | a commit for each publish | none: an old site is built again from its commit |
+| An unchanged site | nothing is pushed | every file is put again |
+| Two publishes of one site at once | the later one is made on top of the other | their files mix; publish again |
+
+**A publish to a bucket that fails half way leaves a mix, and the next one repairs it.** The files are put first and the
+list, `.git-docs`, after them; only then is deleted what the old list named and the new site has not. Until that is done
+the list names those files too, so the next publish deletes what is left. One thing it cannot know: a new page that was
+put by a publish that failed before the list, and that the next site no longer has, stays. Delete it by hand.
+
+Nothing else is ever deleted. An object that no list names stays, so a prefix shared by mistake loses only what the site
+writes over.
+
+### Which stores
+
+A request is signed for the region `us-east-1`, wherever the bucket is, and names the bucket in the path. DigitalOcean
+Spaces, Cloudflare R2 and a MinIO server with its default region take that. It leaves out:
+
+- **AWS S3 in any region but `us-east-1`**;
+- a MinIO server that is set to another region;
+- any other store that checks the region against its own, as Backblaze B2 and Wasabi are reported to, for their other
+  regions.
+
+Such a store answers with an error, often `AuthorizationHeaderMalformed` or `SignatureDoesNotMatch`. There is no setting
+for the region yet.
+
 ## In CI
 
 git-docs ships two [git-cicd](../../git-cicd/README.md) jobs in `.vendored/pkg/git-docs/jobs.json`. `publish-docs` runs
@@ -69,11 +146,36 @@ and [regenerate the workflows](../../git-cicd/docs/config.md#regenerate).
 3. **`setup`** names a script of yours that installs what your commands need, when they need more than git-docs does
    ([an example from end to end](site.md#adding-another-tools-renderer)).
 
-Any other CI can run the same command, with `markdown` installed and the token in `CICD_WRITE_TOKEN`.
+Any other CI can run the same command, with `markdown` installed and the secrets in its environment.
+
+### A job for a bucket
+
+| The site goes to | The job | Its secrets |
+|---|---|---|
+| a branch | the shipped one, as above | `CICD_WRITE_TOKEN` |
+| a bucket | one of your own | `DOCS_BUCKET_KEY_ID`, `DOCS_BUCKET_SECRET` |
+| both | one of your own | all three |
+
+The shipped jobs declare the write token alone. An include line must grant all that a job declares, so with the bucket's
+key in them every repository would have to grant it, also one without a bucket. A job of your own in
+`.vendored/configs/git-cicd.json` takes the place of the include line and declares what it needs:
+
+```json
+"publish-state": {
+  "name": "Publish State",
+  "on": ["merge"], "branches": ["main"],
+  "secrets": ["DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"],
+  "setup": ".vendored/pkg/git-docs/setup-docs.sh",
+  "steps": [[".vendored/pkg/git-docs/git-docs", "publish-state"]]
+}
+```
+
+For both destinations add `CICD_WRITE_TOKEN` to its `secrets`; for the reference site the step is `publish`. Add the
+secrets [in the repository's settings](../../git-cicd/docs/secrets.md).
 
 ## Delivering it elsewhere
 
-git-docs uploads nothing itself: a server, a bucket and a hosting service each have their own tool and credential. A job
+A server and a hosting service each have their own tool and credential. A job
 of your own builds the site and hands the directory to that tool. In `.vendored/configs/git-cicd.json`:
 
 ```json
@@ -99,8 +201,8 @@ The credential of the upload is a secret of your own that the job declares
 
 ## What is particular to a host
 
-Publishing is git: a commit pushed to a branch. Two things around it differ from host to host. They are in a file by the
-host's name, `hosts/github.com.py` beside the tool, which
+Publishing to a branch is git: a commit pushed to it. Two things around it differ from host to host. They are in a file
+by the host's name, `hosts/github.com.py` beside the tool, which
 [the four packages share](../../git-cicd/docs/platforms.md#adding-a-runner-or-a-host); a test fails when GitHub is named
 in the tool.
 

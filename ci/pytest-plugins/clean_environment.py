@@ -25,7 +25,7 @@ SHARED = Path(__file__).resolve().parents[2] / "shared"
 # The variables of the packages, whose tokens are among them, and the words a
 # runner puts before what no adapter reads.
 OURS = ("CICD_", "VENDOR_", "VENDORED_", "CHECK_UPGRADE_",
-        "RUNNER_", "ACTIONS_", "INPUT_")
+        "DOCS_BUCKET_", "RUNNER_", "ACTIONS_", "INPUT_")
 _READ = re.compile(r"""environ(?:\.get\(|\[)\s*["']([A-Z]+_)""")
 
 

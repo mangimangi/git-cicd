@@ -12,6 +12,7 @@ import adapter_cases
 import pytest
 
 from tests.conftest import REPO_ROOT, ROOT, git
+from tests.test_bucket import certificate, store  # noqa: F401
 
 INSTALL_DIR = ".vendored/pkg/git-docs"
 CONFIG = ".vendored/configs/git-docs.json"
@@ -199,6 +200,43 @@ def test_a_line_without_the_secret_is_refused(cicd):
     assert result.returncode == 2
     assert "job publish-docs: secret CICD_WRITE_TOKEN is not in the " \
         "include line's limit" in result.stderr
+
+
+@pytest.mark.parametrize("branch", [None, "docs"])
+def test_a_job_of_the_repositorys_own_publishes_to_a_bucket(
+        cicd, store, tmp_path, branch):  # noqa: F811
+    """docs/publishing.md, "A job for a bucket": it declares the secrets its
+    destinations need, and is run with more in the environment."""
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    cicd.git("remote", "add", "origin", str(remote))
+    cicd.config({"title": "tools", "packages": [
+        {"name": "tool", "summary": "Does a thing."}],
+        "bucket": "s3://sites", "endpoint": store.endpoint,
+        **({"branch": branch} if branch else {})})
+    cicd.take({"jobs": {"publish-docs": {
+        "on": ["merge"], "branches": ["main"],
+        "secrets": [*(["CICD_WRITE_TOKEN"] if branch else []),
+                    "DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"],
+        "setup": f"{INSTALL_DIR}/setup-docs.sh",
+        "steps": [[f"{INSTALL_DIR}/git-docs", "publish"]]}}})
+    head = cicd.commit()
+    cicd.git("push", "-q", "origin", "main")
+    result = subprocess.run(
+        [sys.executable, f"{CICD_DIR}/git-cicd", "run-job", "publish-docs",
+         "--setup", "--trigger=merge", "--target=main", "--source=main",
+         f"--base={head}", f"--head={head}"],
+        cwd=cicd.path, capture_output=True, text=True, env={
+            **os.environ, **store.env, **(
+                {"CICD_WRITE_TOKEN": "a-token"} if branch else {}),
+            "PATH": os.pathsep.join([os.path.dirname(sys.executable),
+                                     os.environ["PATH"]])})
+    said = result.stdout + result.stderr
+    assert result.returncode == 0, said
+    assert b"Does a thing." in store.objects["/sites/index.html"]
+    assert bool(git(remote, "branch", "--list", "docs")) == bool(branch)
+    for name in ("DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"):
+        assert store.env[name] not in said
 
 
 @pytest.mark.parametrize("limit,changed,needed", [

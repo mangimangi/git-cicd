@@ -41,7 +41,9 @@ touch '{there}'
             there.touch()
         env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}/usr/bin:/bin",
                    PIP=pip, CICD_WRITE_TOKEN="w-secret",
-                   CICD_READ_TOKEN="r-secret", GITHUB_TOKEN="g-secret")
+                   CICD_READ_TOKEN="r-secret", GITHUB_TOKEN="g-secret",
+                   DOCS_BUCKET_KEY_ID="k-secret",
+                   DOCS_BUCKET_SECRET="b-secret")
         env.pop("PIP_BREAK_SYSTEM_PACKAGES", None)
         result = subprocess.run([str(SETUP)], env=env, cwd=tmp_path,
                                 capture_output=True, text=True)

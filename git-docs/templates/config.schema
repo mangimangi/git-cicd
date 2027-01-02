@@ -37,13 +37,21 @@
       "default": "_site"
     },
     "branch": {
-      "description": "The branch of origin publish pushes the site to: a name git takes. publish refuses the default branch and the one it runs on.",
+      "description": "The branch of origin publish pushes the site to: a name git takes. The default holds only without a bucket: with one and no branch written here, the site goes to the bucket alone. publish refuses the default branch and the one it runs on.",
       "type": "string",
       "minLength": 1,
       "default": "docs"
     },
+    "bucket": {
+      "description": "The bucket publish puts the site in, at the prefix and there in directory. With a branch written too, the site goes to both. It needs endpoint.",
+      "$ref": "#/$defs/bucket"
+    },
+    "endpoint": {
+      "description": "The store that has the bucket, which speaks the S3 protocol. Only with bucket, which needs it.",
+      "$ref": "#/$defs/endpoint"
+    },
     "directory": {
-      "description": "Where in the branch the site sits. publish replaces only the files it put there. Two sites in one branch need places where neither has files of the other: the state site in state/ beside this one at the top, when no package is named state.",
+      "description": "Where in the branch, and in the bucket below its prefix, the site sits. publish replaces only the files it put there. Two sites in one branch or bucket need places where neither has files of the other: the state site in state/ beside this one at the top, when no package is named state.",
       "$ref": "#/$defs/directory",
       "default": "."
     },
@@ -90,11 +98,25 @@
       "examples": ["build/site"]
     },
     "directory": {
-      "title": "A place in a branch",
-      "description": "A path from the top of the branch, without a .. segment; . is the top. A site that is given another place leaves its files at the old one.",
+      "title": "A place in a branch or a bucket",
+      "description": "A path from the top of the branch or the bucket's prefix, without a .. segment; . is the top. A site that is given another place leaves its files at the old one.",
       "type": "string",
       "minLength": 1,
       "examples": ["state"]
+    },
+    "bucket": {
+      "title": "A bucket",
+      "description": "s3://name, or s3://name/prefix without a slash at the end. A segment of the prefix has letters, digits, dots, dashes and underscores, and does not begin with a dot.",
+      "type": "string",
+      "pattern": "^s3://[a-z0-9][a-z0-9.-]*[a-z0-9](/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$",
+      "examples": ["s3://my-sites/my-tool"]
+    },
+    "endpoint": {
+      "title": "The address of a store",
+      "description": "https:// and the host, without a path.",
+      "type": "string",
+      "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+      "examples": ["https://nyc3.digitaloceanspaces.com"]
     },
     "link": {
       "title": "A link of the footer",
@@ -174,12 +196,20 @@
           "default": "_state"
         },
         "branch": {
-          "description": "The branch of origin publish-state pushes the site to, by the rules of the other site's branch, which it may be. Without it, publish-state is refused.",
+          "description": "The branch of origin publish-state pushes the site to, by the rules of the other site's branch, which it may be. There is no default: without it the site goes to the bucket alone, and without both publish-state is refused.",
           "type": "string",
           "minLength": 1
         },
+        "bucket": {
+          "description": "The bucket publish-state puts the site in, at the prefix and there in directory. It may be the other site's. With a branch too, the site goes to both. It needs endpoint.",
+          "$ref": "#/$defs/bucket"
+        },
+        "endpoint": {
+          "description": "The store that has the bucket, which speaks the S3 protocol. Only with bucket, which needs it.",
+          "$ref": "#/$defs/endpoint"
+        },
         "directory": {
-          "description": "Where in its branch the state site sits. publish-state replaces only the files it put there.",
+          "description": "Where in its branch, and in its bucket below the prefix, the state site sits. publish-state replaces only the files it put there.",
           "$ref": "#/$defs/directory",
           "default": "."
         },

@@ -2,6 +2,17 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.14.0] - 2027-01-02
+
+### Added
+- **A site can be published to a bucket** of a store that speaks the S3 protocol, such as DigitalOcean Spaces. `bucket` and `endpoint`, optional settings at the top level and inside `state`, name it; the access key is in `DOCS_BUCKET_KEY_ID` and `DOCS_BUCKET_SECRET`. As in a branch, a publish removes only what the same site put there before. With `branch` and `bucket` a site goes to both. In CI a bucket takes a job of your own: [To a bucket](docs/publishing.md#to-a-bucket) has an example, and the stores it does not work with yet (gt-b37e)
+
+An older git-docs refuses a config that has one of these settings: update git-docs first. A repository that publishes to a branch only has nothing to do.
+
+### Changed
+- **The top-level `branch` has its default, `docs`, only where no `bucket` is set** (gt-b37e)
+- A message of a publish that failed or was refused begins with the branch or the bucket it is about (gt-b37e)
+
 ## [0.13.0] - 2027-01-02
 
 ### Added
