@@ -140,6 +140,19 @@ last argument. It may write there:
 **Values are shown as they are, and git-docs looks for no secret in them.** A command must not write one: it leaves the
 value out, or puts a word in its place.
 
+## The command of a package of this repository
+
+git-cicd, git-vendored, git-semver and git-docs each have the command `state <directory>`, and none writes the files
+itself: `write_state` in [shared/common.py](../../shared/common.py) does, from the config, the directory with the
+package's schemas and views, and a list of records for each kind. A new kind takes three things:
+
+1. `templates/<kind>.schema` and `templates/<kind>.view.json` in the package, which its `install.json` installs beside
+   `config.schema`;
+2. a function that makes the records, as a list of objects, from what the tool has already read;
+3. its name in the call: `common.write_state(directory, config, templates, <kind>=records)`.
+
+The command reads files of the repository only, without a token or the network.
+
 ## What the settings page shows
 
 A row for each setting: its value, its description, and where the value is from.

@@ -30,7 +30,9 @@ MANIFEST_FILES = {
     f"{INSTALL_DIR}/git-cicd": "git-cicd",
     f"{INSTALL_DIR}/git-host.requires.json": "git-host.requires.json",
     f"{INSTALL_DIR}/jobs.json": "templates/jobs.json",
-    f"{INSTALL_DIR}/templates/config.schema": "templates/config.schema",
+    **{f"{INSTALL_DIR}/templates/{name}": f"templates/{name}" for name in (
+        "config.schema", "jobs.schema", "jobs.view.json", "policy.schema",
+        "policy.view.json")},
     f"{INSTALL_DIR}/common.py": "../shared/common.py",
     f"{INSTALL_DIR}/LICENSE": "../LICENSE",
     f"{INSTALL_DIR}/hosts/github.com.py": "../shared/hosts/github.com.py",

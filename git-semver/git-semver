@@ -25,6 +25,9 @@ Subcommands:
                                      push it with CICD_WRITE_TOKEN (by default
                                      no commit it cannot push; --fix commits
                                      anyway)
+    docs <directory>                 Write git-semver's own reference
+    state <directory>                Write the settings and the versions here, for
+                                     the site of `git-docs build-state`
 
 A pull request raises the version (bump, or check-bump's own commit); after
 the merge release tags it. Nothing else creates or pushes a tag.
@@ -1528,6 +1531,10 @@ HELP_FILES = {
                    HELP_UPDATES],
     "docs": [("DIRECTORY", "written: <slug>.md for each document, made when "
               "it is not there; a document of the same name is replaced")],
+    "state": [HELP_CONFIG, HELP_VERSION,
+              ("DIRECTORY", "written: config.json and config.schema, and the "
+               "files of the kind components; made when it is not there, and "
+               "a file of the same name is replaced")],
 }
 HELP_EXIT = {
     "git-semver": [(0, "the command did what it was asked"),
@@ -1560,7 +1567,40 @@ HELP_EXIT = {
                     "(also when a fix commit was made), or an error"),
                    HELP_USAGE],
     "docs": [(0, "the documents were written"), HELP_ERROR, HELP_USAGE],
+    "state": [(0, "the files were written"), HELP_ERROR, HELP_USAGE],
 }
+
+
+# ── What this repository has ────────────────────────────────────────────────
+
+# The root's id among the components, whose names cannot start so.
+ROOT_COMPONENT = "_root"
+
+
+def component_records(config):
+    """Each component's version as `version` prints it, and the root's where
+    the config names its file or the default one is there, as the kind
+    `components` has them (templates/components.schema)."""
+    records = []
+    for subdir, held in get_components(config):
+        path = get_version_file(held)
+        if "version_file" in held or os.path.exists(path):
+            records.append({"name": subdir or ROOT_COMPONENT,
+                            "version": read_version(path),
+                            "version_file": path})
+    return records
+
+
+def cmd_state(args):
+    """Hand over the config and the version of each component."""
+    config = load_config(args.config)
+    records = component_records(config)
+    try:
+        common.write_state(args.directory, config,
+                           common.own_templates(__file__), components=records)
+    except OSError as e:
+        raise SemverError("cannot write the state: "
+                          f"{e.filename}: {e.strerror}") from None
 
 
 # ── The tool's own reference ────────────────────────────────────────────────
@@ -1731,6 +1771,15 @@ def build_parser():
         "git-docs takes. The same input gives the same bytes.")
     docs_parser.add_argument("directory", metavar="DIRECTORY")
 
+    # state
+    state_parser = add(
+        "state", help="Write this repository's settings and versions",
+        description="Write how this repository uses git-semver, as `git-docs "
+        "build-state` takes it from a tool's command: the config with its "
+        "schema, and each component with its current version. Reads files of "
+        "the repository only.")
+    state_parser.add_argument("directory", metavar="DIRECTORY")
+
     return parser
 
 
@@ -1739,8 +1788,10 @@ def go_to_root(args):
     start. A relative path on the command line starts where the command was
     typed, so it is written anew. UsageError outside a repository."""
     root = common.repo_root()
-    if args.config and not os.path.isabs(args.config):
-        args.config = os.path.relpath(args.config, root)
+    for name in ("config", "directory"):
+        path = getattr(args, name, None)
+        if path and not os.path.isabs(path):
+            setattr(args, name, os.path.relpath(path, root))
     os.chdir(root)
 
 
@@ -1763,6 +1814,7 @@ def main():
         "labels": cmd_labels,
         "check-bump": cmd_check_bump,
         "docs": cmd_docs,
+        "state": cmd_state,
     }
 
     try:

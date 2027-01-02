@@ -78,6 +78,7 @@ exists.
 | [Publishing](docs/publishing.md) | your own step after a release, and builds before it |
 | [Labels](docs/labels.md) | saying that a released version should not be used |
 | [Comparison](docs/comparison.md) | beside semantic-release and release-please |
+| The state of this repository | `git-semver state <directory>` writes its settings and versions for [the state site](../git-docs/docs/state.md) of git-docs |
 | Commands | `--help` of each; `git-semver docs <directory>` writes them as a document, which the [documentation site](https://github.com/mangimangi/git-tools#documentation) has |
 
 The config's keys are in one place, [its schema](templates/config.schema). It is shown as tables, with the same pages,

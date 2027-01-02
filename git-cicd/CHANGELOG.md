@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.39.0] - 2027-01-02
+
+### Added
+- **`git-cicd state <directory>`** hands the state site of git-docs this repository's settings; its jobs, its own and those it takes, each with its include line's limit applied; and, where `git-cicd.workspace.json` is, the statements of the policy and of the requirement files in the same checkout. It asks no host. With git-docs 0.16.0 or newer, list it under `state.tools` to have the section: `{"name": "git-cicd", "command": [".vendored/pkg/git-cicd/git-cicd", "state"]}`. There is nothing else to do (gt-7ba1.2)
+
 ## [0.38.0] - 2027-01-02
 
 ### Added

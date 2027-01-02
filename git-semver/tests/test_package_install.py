@@ -34,7 +34,8 @@ CONFIG = ".vendored/configs/git-semver.json"
 FILES = {f"{PKG}/git-semver": "git-semver",
          f"{PKG}/git-host.requires.json": "git-host.requires.json",
          f"{PKG}/jobs.json": "templates/jobs.json",
-         f"{PKG}/templates/config.schema": "templates/config.schema",
+         **{f"{PKG}/templates/{name}": f"templates/{name}" for name in (
+             "config.schema", "components.schema", "components.view.json")},
          f"{PKG}/common.py": "../shared/common.py",
          f"{PKG}/LICENSE": "../LICENSE",
          f"{PKG}/hosts/github.com.py": "../shared/hosts/github.com.py",

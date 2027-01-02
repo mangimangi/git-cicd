@@ -87,6 +87,7 @@ SAME_NAME = {
     "build_parser": "each program's own command line",
     "run": "each program's own work, after its command line is read",
     "cmd_docs": "each tool's own reference, written with write_document",
+    "cmd_state": "each tool's own records, written with write_state",
     "load_config": "each tool's own fields, read with read_config",
     "hide": "redact with the tokens that this program may hold",
     "host_adapter": "Adapters with this tool's config and its own error",

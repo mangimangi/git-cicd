@@ -55,7 +55,7 @@ def test_every_command_is_on_the_page_with_its_help(repo, tmp_path):
     page = pages(repo, tmp_path)["git-cicd-commands.md"]
     shown = re.findall(r"(?ms)^## ([^\n]+)\n\n```text\n(.*?)\n```$", page)
     assert [name for name, _ in shown] == [name for name, _ in COMMANDS]
-    assert len(shown) == 19
+    assert len(shown) == 20
     for name, text in shown:
         printed = repo.run(*name.split()[1:], "--help", env={"COLUMNS": "80"})
         assert printed.stdout.rstrip() == text, name

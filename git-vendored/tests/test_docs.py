@@ -20,6 +20,7 @@ INSTALL = TEMPLATES / "install"
 COMMANDS = {
     "install": ("install",), "install docs": ("install", "docs"),
     "install install-doc": ("install", "install-doc"),
+    "install state": ("install", "state"),
     "install check-vendor-contract": ("install", "check-vendor-contract"),
     "check": ("check",), "remove": ("remove",),
     "update-vendored-workspace": ("update-vendored-workspace",)}
