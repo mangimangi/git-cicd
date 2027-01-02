@@ -43,7 +43,7 @@ def include(repo, **fields):
 def complete(config):
     """The config with what a rule between two fields asks for, which the
     schema says in a description: a schedule goes with cron in on and with
-    literal branches, a secret a check can do without is a declared one, a job
+    literal branches, a secret a line or a check can do without is a declared one, a job
     nobody may start by hand has a trigger."""
     if not isinstance(config, dict):
         return config
@@ -58,8 +58,9 @@ def complete(config):
         if job.get("on") == ["cron"]:
             job.setdefault("cron", "0 6 * * 1")
             job["branches"] = ["main"]
-        if "secrets_optional_locally" in job:
-            job.setdefault("secrets", job["secrets_optional_locally"])
+        for key in ("secrets_optional", "secrets_optional_locally"):
+            if key in job:
+                job.setdefault("secrets", job[key])
     lines = config.get("include")
     for line in lines if isinstance(lines, list) else []:
         taken = line.get("jobs") if isinstance(line, dict) else None

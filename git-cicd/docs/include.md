@@ -39,10 +39,23 @@ the repository's name. `--job`, artifacts and results use the job's name either 
 
 ## The limit
 
-Each job a line takes has a [limit](../templates/config.schema#/$defs/limit). `{}` allows no secret, and leaves the job's triggers, schedule, branches and paths as the file has them.
+Each job a line takes has a [limit](../templates/config.schema#/$defs/limit). `{}` grants no secret, and leaves the job's triggers, schedule, branches and paths as the file has them.
 
 - **An update cannot widen anything.** A job that asks for more than its limit makes the config invalid, with the
   secret named; widening the limit is an edit to the repository's own config.
+- **A secret the job calls optional may be left out.** The job is then taken without it, as if it did not declare it. A
+  file says so with [`secrets_optional`](../templates/config.schema#/$defs/job/properties/secrets_optional):
+
+  ```json
+  "publish": {
+    "on": ["merge"], "branches": ["main"], "steps": ["shared/publish.sh"],
+    "secrets": ["CICD_WRITE_TOKEN", "STORE_KEY"],
+    "secrets_optional": ["STORE_KEY"]
+  }
+  ```
+
+  `"publish": {"secrets": ["CICD_WRITE_TOKEN"]}` takes this job without `STORE_KEY`. A line without `CICD_WRITE_TOKEN`
+  is refused.
 - **A limit cannot change** a job's `steps`, `setup`, `inputs`, `name` or `local`. A repository that needs other steps
   declares its own job, with the shipped script as a step.
 - **`setup` in a limit adds a script of your repository**, run after the job's own setup and before its steps, in the same
@@ -82,7 +95,7 @@ Each error is one line naming the config, the included file and the job, with ex
 
 - the file is missing, is not JSON, or is not `{"source": ..., "jobs": {...}}`;
 - a named job is not in it, or has the name of another job of the config;
-- the job asks for more than its limit;
+- the job asks for more than its limit, other than an optional secret;
 - the job, with the limit's fields in place, fails a check any job must pass.
 
 ## The job git-cicd ships

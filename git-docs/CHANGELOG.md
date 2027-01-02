@@ -2,6 +2,13 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.15.0] - 2027-01-02
+
+### Changed
+- **The shipped jobs publish to a bucket too.** `publish-docs` and `publish-state` declare the write token and the bucket's two secrets and call all three optional, so an include line grants what the site's destinations need: [In CI](docs/publishing.md#in-ci) has the line for a branch, a bucket and both. A line that grants `CICD_WRITE_TOKEN` works as before. A job of your own for a bucket can go: take the shipped one in its place and run `git-cicd generate` (gt-f145)
+- **The jobs file needs git-cicd 0.38.0 or newer.** An update of `all` brings both. An older git-cicd refuses the file with `unknown field secrets_optional`: where only git-docs is updated, update git-cicd first (gt-f145)
+- The message of a publish whose token or access key is not set says that the include line is where a job is granted it (gt-f145)
+
 ## [0.14.0] - 2027-01-02
 
 ### Added

@@ -611,15 +611,127 @@ def test_an_undeclared_secret_optional_locally_is_refused_in_a_file(shared):
             "secrets") in "\n".join(errors)
 
 
+# ── secrets_optional ────────────────────────────────────────────────────────
+
+TWO = ["CICD_READ_TOKEN", "KEY"]
+
+
+def test_an_optional_secret_that_is_not_granted_is_not_the_jobs(shared):
+    """Each limit, and what the job is then given of the two."""
+    share(shared, secrets=TWO, secrets_optional=TWO)
+    for granted in ([], ["KEY"], ["CICD_READ_TOKEN"], TWO):
+        shared.config(taking(weekly={"secrets": granted}))
+        config = git_cicd.load_config(str(shared.path))
+        assert config["jobs"]["weekly"]["secrets"] == granted
+        # what a script is kept from, whether a line grants it or not
+        assert {*TWO} <= {*config["secrets"]}
+        assert {*TWO} <= git_cicd.HIDDEN_NAMES
+
+
+def test_a_secret_that_is_not_optional_is_refused_beside_one_that_is(shared):
+    share(shared, secrets=TWO, secrets_optional=["KEY"])
+    assert refused(shared, taking(weekly={})) == [
+        f"{CONFIG_FILE}: include {SHARED}: job weekly: secret "
+        "CICD_READ_TOKEN is not in the include line's limit (allowed: none); "
+        "widening it is an edit to the include line"]
+
+
+def test_an_undeclared_secret_called_optional_is_refused(shared):
+    share(shared, secrets_optional=["KEY"])
+    error = "secret 'KEY' in secrets_optional is not one the job declares in " \
+        "secrets"
+    assert error in "\n".join(refused(shared, taking(
+        weekly={"secrets": ["CICD_READ_TOKEN"]})))
+    assert error in "\n".join(refused(shared, {"jobs": {
+        "own": dict(WEEKLY, secrets_optional=["KEY"])}}))
+
+
+@pytest.mark.parametrize("runner_jobs", ["single", "per-job"])
+@pytest.mark.parametrize("granted", [[], ["KEY"], TWO])
+def test_the_workflows_are_those_of_a_job_that_declares_what_is_granted(
+        shared, runner_jobs, granted):
+    def generated(**fields):
+        share(shared, on=["open", "merge", "cron"], **fields)
+        shared.config(dict(taking(weekly={"secrets": granted}),
+                           runner_jobs=runner_jobs))
+        result = shared.run("generate")
+        assert result.returncode == 0, result.stdout + result.stderr
+        return {p.name: p.read_text() for p in
+                (shared.path / ".github/workflows").iterdir()}
+    taken = generated(secrets=TWO, secrets_optional=TWO)
+    assert len(taken) == 4
+    assert taken == generated(secrets=granted)
+    for text in taken.values():
+        for name in TWO:
+            assert (f"secrets.{name} " in text) == (name in granted)
+
+
+def checked(repo, granted, env, **fields):
+    """What a local check says, and what the job's step found of TWO."""
+    log = repo.path.parent / "log"
+    log.write_text("")
+    repo.script("ci/test.sh", 'echo "${CICD_READ_TOKEN-unset} '
+                f'${{KEY-unset}}" >> {log}\n')
+    share(repo, on=["open", "cron"], secrets=TWO, **fields)
+    repo.config(taking(weekly={"secrets": granted}))
+    assert repo.run("generate").returncode == 0
+    repo.commit("take")
+    result = repo.run("check", "--target=main", "--base=HEAD", "--force",
+                      env=env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout + result.stderr, log.read_text().strip()
+
+
+def test_a_step_is_not_given_what_the_line_does_not_grant(shared):
+    """Also where the shell has it; where it has not, nobody is told."""
+    said, found = checked(shared, ["CICD_READ_TOKEN"],
+                          {"CICD_READ_TOKEN": "r", "KEY": "k"},
+                          secrets_optional=["KEY"])
+    assert found == "r unset"
+    said, found = checked(shared, [], {}, secrets_optional=TWO)
+    assert found == "unset unset"
+    assert "KEY" not in said and "CICD_READ_TOKEN" not in said
+
+
+@pytest.mark.parametrize("optional,locally,granted,found,said", [
+    # optional for a line only: granted and not set, a check leaves it out
+    (["KEY"], [], TWO, "", "not run locally, a declared secret is not set: "
+     "weekly (KEY)"),
+    (["KEY"], [], ["CICD_READ_TOKEN"], "r unset", None),
+    # in both: it runs either way, and says so where it was granted
+    (["KEY"], ["KEY"], TWO, "r unset", "run without a secret that is "
+     "optional locally: weekly (KEY)"),
+    (["KEY"], ["KEY"], ["CICD_READ_TOKEN"], "r unset", None)])
+def test_optional_for_a_line_and_optional_locally(
+        shared, optional, locally, granted, found, said):
+    """KEY is not set here. One that is optional locally only must be granted:
+    test_the_limit_still_bounds_a_secret_that_is_optional_locally."""
+    report, log = checked(shared, granted, {"CICD_READ_TOKEN": "r"},
+                          secrets_optional=optional,
+                          secrets_optional_locally=locally)
+    assert log == found
+    assert said in report if said else "KEY" not in report
+
+
+def test_an_own_job_receives_what_it_calls_optional(shared):
+    own = dict(WEEKLY, secrets=TWO)
+    jobs = jobs_of(shared, {"jobs": {
+        "own": own, "calls": dict(own, secrets_optional=TWO)}})
+    assert jobs["own"]["secrets"] == jobs["calls"]["secrets"] == TWO
+
+
+# ── local ───────────────────────────────────────────────────────────────────
+
 def test_local_comes_with_the_file(shared):
     share(shared, local=False)
     jobs = jobs_of(shared, taking(weekly={"secrets": ["CICD_READ_TOKEN"]}))
     assert jobs["weekly"]["local"] is False
 
 
-@pytest.mark.parametrize("fields", [OPTIONAL, {"local": False}])
+@pytest.mark.parametrize("fields", [
+    OPTIONAL, {"local": False}, {"secrets_optional": ["CICD_READ_TOKEN"]}])
 @pytest.mark.parametrize("runner_jobs", ["single", "per-job"])
-def test_a_field_of_the_local_check_leaves_every_workflow_byte_identical(
+def test_a_field_no_workflow_shows_leaves_every_workflow_byte_identical(
         shared, runner_jobs, fields):
     """An included and an own job, on every trigger, with and without."""
     def generated(fields):

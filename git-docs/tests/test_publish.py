@@ -479,7 +479,8 @@ def test_without_the_token_nothing_is_pushed(site):
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr == (
         "git-docs publish: the branch docs: no token: CICD_WRITE_TOKEN is "
-        "not set (a git-cicd job holds it only when it declares the secret)\n")
+        "not set (a git-cicd job gets only the secrets that its include line "
+        "grants in \"secrets\", or that a job of your own declares)\n")
     assert refs(site) == before
 
 

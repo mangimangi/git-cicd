@@ -41,9 +41,11 @@ def test_only_a_workspaces_job_has_a_schedule(package, name, job):
 
 
 @each_job
-def test_it_asks_only_for_the_tools_own_secrets(package, name, job):
-    assert set(job.get("secrets", [])) <= {"CICD_WRITE_TOKEN",
-                                           "CICD_READ_TOKEN"}
+def test_it_needs_only_the_tools_own_secrets(package, name, job):
+    """Any other is one an include line may leave out."""
+    assert set(job.get("secrets", [])) - set(
+        job.get("secrets_optional", [])) <= {"CICD_WRITE_TOKEN",
+                                             "CICD_READ_TOKEN"}
 
 
 def test_the_one_job_on_open_is_the_runners():

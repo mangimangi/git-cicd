@@ -106,6 +106,9 @@ TARGET_ENV = "CICD_TARGET_BRANCH"
 # The access key of the store that has the config's bucket.
 BUCKET_KEY_ID_ENV = "DOCS_BUCKET_KEY_ID"
 BUCKET_SECRET_ENV = "DOCS_BUCKET_SECRET"
+# Said where one of them is not set.
+JOB_SECRETS = ("a git-cicd job gets only the secrets that its include line "
+               "grants in \"secrets\", or that a job of your own declares")
 
 
 # ── Adapters: the host ──────────────────────────────────────────────────────
@@ -1973,9 +1976,8 @@ def branch_destination(root, docs, where, site):
     if not url:
         raise PublishError("this repository has no origin remote")
     if not token:
-        raise PublishError(f"no token: {START_TOKEN_ENV} is not set (a "
-                           "git-cicd job holds it only when it declares the "
-                           "secret)")
+        raise PublishError(f"no token: {START_TOKEN_ENV} is not set "
+                           f"({JOB_SECRETS})")
     try:
         host = HOSTS.serving(url, docs["host"])
     except UsageError as e:
@@ -2069,8 +2071,8 @@ def bucket_destination(root, docs, where, site):
     unset = [name for name in (BUCKET_KEY_ID_ENV, BUCKET_SECRET_ENV)
              if not os.environ.get(name)]
     if unset:
-        raise PublishError(f"no access key: not set: {', '.join(unset)} (a "
-                           "git-cicd job holds only the secrets it declares)")
+        raise PublishError(f"no access key: not set: {', '.join(unset)} "
+                           f"({JOB_SECRETS})")
     bucket, place = bucket_place(site)
     at_top = f"/{bucket}/" + ("" if place == "." else f"{place}/")
 
