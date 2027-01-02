@@ -70,7 +70,7 @@ cp my-tool/config.json my-tool/config.schema "$1/"
 The tool above also keeps a list of its runs, one JSON object per line, in `my-tool/runs.jsonl`:
 
 ```jsonl
-{"id": "1", "job": "test", "result": "passed", "seconds": 41}
+{"id": "1", "job": "test", "result": "passed", "seconds": 41, "tests": {"unit": {"passed": 90, "skipped": 2}, "web": {"passed": 12}}}
 {"id": "2", "job": "test", "result": "failed", "seconds": 12, "again": "1", "log": "`make test` ended with **2**."}
 ```
 
@@ -86,6 +86,12 @@ What each field is, in `my-tool/runs.schema`:
     "job": {"title": "Job", "type": "string"},
     "result": {"title": "Result", "enum": ["passed", "failed"]},
     "seconds": {"title": "Seconds", "type": "number", "description": "How long it took."},
+    "tests": {
+      "title": "Tests",
+      "description": "How many tests ended in each way, by suite.",
+      "type": "object",
+      "additionalProperties": {"type": "object", "additionalProperties": {"type": "integer"}}
+    },
     "again": {"title": "Repeats", "type": "string", "description": "The run it repeats."},
     "log": {"title": "Log", "type": "string", "contentMediaType": "text/markdown"}
   }
@@ -97,13 +103,18 @@ How they are shown, in `my-tool/runs.view.json`; [its schema](../templates/view.
 ```json
 {
   "id": "id",
-  "columns": ["id", "job", "result", "seconds"],
+  "columns": ["id", "job", "result", "seconds", "tests.*.passed"],
   "filters": ["result"],
   "sort": {"field": "seconds", "direction": "descending"},
-  "totals": ["seconds"],
+  "totals": ["seconds", "tests.*.*"],
   "links": [{"field": "again", "to": "runs"}]
 }
 ```
+
+`tests.*.passed` is a path into the object `tests`: the sum of `passed` over every suite. `tests.*.*` gives a total for
+each way a test ended, here `passed` and `skipped`, by name. When a run first has a test that `failed`, its total is there
+without a change to the view. Only `columns` and `totals` take a path; `id`, `title`, `filters`, `sort`, `group` and
+`links` take a field at the top level. [The view's schema](../templates/view.schema) has the whole form.
 
 And these lines at the end of `my-tool/state.sh` hand them over:
 
@@ -116,6 +127,9 @@ cp my-tool/runs.schema my-tool/runs.view.json "$1/"
 The section now has a page `runs`: the list, and each run in full at an address of its own, `runs.records.html#2`. The
 page reads its data from the site, which a browser does not do from disk: run `python3 -m http.server -d _state` and
 open the address it prints.
+
+A record's title is above it and is not said again: the title's field is not among the others, and a Markdown text that
+begins with the title as a heading is shown without that heading.
 
 ## What a command writes
 
@@ -181,4 +195,7 @@ Each fails the build, with a line that names the tool, and nothing is written:
 - a schema git-docs cannot show whole;
 - one or two of the three of a kind of record, or a kind that another tool writes too;
 - a record that is not JSON or does not fit its schema, with its file and line, and two records with one id;
-- a view that names a field the schema does not describe, or a total of one that is no number.
+- a view that names a field or a path the schema does not describe;
+- a total that is no number by the schema, or a column of such a path with a `*` before its end. A `*` is
+  every key the schema allows, so each object it stands for the keys of needs `additionalProperties`: `false`, or a schema
+  by which the path ends in a number.
