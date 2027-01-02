@@ -15,6 +15,8 @@ one, each with its reason.
 - **Ask for the least.** A job that asks for more than an include line allows makes the config invalid. So a release that
   adds a secret breaks every consumer until each widens its line: it is a breaking change, and its
   changelog says so.
+- **A secret that only some repositories need is in `secrets_optional`**
+  ([what a line then does](include.md#the-limit)). The step says which one is missing when it needs it after all.
 - **A secret the job can do without locally is in `secrets_optional_locally`.** Otherwise
   [a local check](check-locally.md#a-secret-that-is-not-set) does not run the job where the secret is not set.
 - **A job whose question is about the pull request itself has `"local": false`**, such as whether the version was raised

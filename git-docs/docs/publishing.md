@@ -73,7 +73,7 @@ delete, then, from a shell:
 DOCS_BUCKET_KEY_ID=<key> DOCS_BUCKET_SECRET=<secret> .vendored/pkg/git-docs/git-docs publish-state
 ```
 
-The front page is then the object `my-tool/index.html` of the Space. On each merge [a job](#a-job-for-a-bucket) does it.
+The front page is then the object `my-tool/index.html` of the Space. On each merge [a job](#in-ci) does it.
 
 Two sites can share a bucket as they share [a branch](#two-sites-in-one-branch): each in its own prefix or `directory`,
 where neither has files of the other.
@@ -142,36 +142,21 @@ and [regenerate the workflows](../../git-cicd/docs/config.md#regenerate).
 1. **`paths`** is what the site is built from: the config, git-docs itself, the files the config names, and what the
    commands are and read. Without it any change needs the job, which does no harm. `publish-state` is best without it:
    its pages name the commit they were built from.
-2. Where the default branch is not `main`, name it in the line's `branches`.
-3. **`setup`** names a script of yours that installs what your commands need, when they need more than git-docs does
+2. **`secrets`** is what the site's destinations need; the jobs call all three optional:
+
+   | The site goes to | The line |
+   |---|---|
+   | a branch | `"publish-docs": {"secrets": ["CICD_WRITE_TOKEN"]}` |
+   | a bucket | `"publish-docs": {"secrets": ["DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"]}` |
+   | both | `"publish-docs": {"secrets": ["CICD_WRITE_TOKEN", "DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"]}` |
+
+   It is the same for `publish-state`. Add the secrets [in the repository's settings](../../git-cicd/docs/secrets.md).
+   When the line leaves out one that a destination needs, the job fails and names it.
+3. Where the default branch is not `main`, name it in the line's `branches`.
+4. **`setup`** names a script of yours that installs what your commands need, when they need more than git-docs does
    ([an example from end to end](site.md#adding-another-tools-renderer)).
 
 Any other CI can run the same command, with `markdown` installed and the secrets in its environment.
-
-### A job for a bucket
-
-| The site goes to | The job | Its secrets |
-|---|---|---|
-| a branch | the shipped one, as above | `CICD_WRITE_TOKEN` |
-| a bucket | one of your own | `DOCS_BUCKET_KEY_ID`, `DOCS_BUCKET_SECRET` |
-| both | one of your own | all three |
-
-The shipped jobs declare the write token alone. An include line must grant all that a job declares, so with the bucket's
-key in them every repository would have to grant it, also one without a bucket. A job of your own in
-`.vendored/configs/git-cicd.json` takes the place of the include line and declares what it needs:
-
-```json
-"publish-state": {
-  "name": "Publish State",
-  "on": ["merge"], "branches": ["main"],
-  "secrets": ["DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"],
-  "setup": ".vendored/pkg/git-docs/setup-docs.sh",
-  "steps": [[".vendored/pkg/git-docs/git-docs", "publish-state"]]
-}
-```
-
-For both destinations add `CICD_WRITE_TOKEN` to its `secrets`; for the reference site the step is `publish`. Add the
-secrets [in the repository's settings](../../git-cicd/docs/secrets.md).
 
 ## Delivering it elsewhere
 

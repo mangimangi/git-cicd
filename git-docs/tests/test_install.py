@@ -194,49 +194,82 @@ def test_the_state_is_published_by_a_job_of_its_own(cicd):
         result.stderr
 
 
-def test_a_line_without_the_secret_is_refused(cicd):
-    cicd.take(taking(secrets=[]))
-    result = cicd.cicd("validate")
-    assert result.returncode == 2
-    assert "job publish-docs: secret CICD_WRITE_TOKEN is not in the " \
-        "include line's limit" in result.stderr
+BUCKET = ["DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"]
+GRANTS = {"branch": ["CICD_WRITE_TOKEN"], "bucket": BUCKET,
+          "both": ["CICD_WRITE_TOKEN", *BUCKET]}
 
 
-@pytest.mark.parametrize("branch", [None, "docs"])
-def test_a_job_of_the_repositorys_own_publishes_to_a_bucket(
-        cicd, store, tmp_path, branch):  # noqa: F811
-    """docs/publishing.md, "A job for a bucket": it declares the secrets its
-    destinations need, and is run with more in the environment."""
-    remote = tmp_path / "remote.git"
-    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
-    cicd.git("remote", "add", "origin", str(remote))
-    cicd.config({"title": "tools", "packages": [
-        {"name": "tool", "summary": "Does a thing."}],
-        "bucket": "s3://sites", "endpoint": store.endpoint,
-        **({"branch": branch} if branch else {})})
-    cicd.take({"jobs": {"publish-docs": {
-        "on": ["merge"], "branches": ["main"],
-        "secrets": [*(["CICD_WRITE_TOKEN"] if branch else []),
-                    "DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"],
-        "setup": f"{INSTALL_DIR}/setup-docs.sh",
-        "steps": [[f"{INSTALL_DIR}/git-docs", "publish"]]}}})
-    head = cicd.commit()
-    cicd.git("push", "-q", "origin", "main")
-    result = subprocess.run(
-        [sys.executable, f"{CICD_DIR}/git-cicd", "run-job", "publish-docs",
-         "--setup", "--trigger=merge", "--target=main", "--source=main",
-         f"--base={head}", f"--head={head}"],
-        cwd=cicd.path, capture_output=True, text=True, env={
-            **os.environ, **store.env, **(
-                {"CICD_WRITE_TOKEN": "a-token"} if branch else {}),
-            "PATH": os.pathsep.join([os.path.dirname(sys.executable),
-                                     os.environ["PATH"]])})
-    said = result.stdout + result.stderr
-    assert result.returncode == 0, said
-    assert b"Does a thing." in store.objects["/sites/index.html"]
-    assert bool(git(remote, "branch", "--list", "docs")) == bool(branch)
-    for name in ("DOCS_BUCKET_KEY_ID", "DOCS_BUCKET_SECRET"):
-        assert store.env[name] not in said
+@pytest.fixture
+def run_taken(cicd, store, tmp_path):  # noqa: F811
+    """Runs a shipped job, taken by a line that grants `granted`, for a site
+    that goes to `to`. Every secret is in the environment of the run. Returns
+    what became of it: the result, and where the site is."""
+    def run(name, to, granted):
+        remote = tmp_path / "remote.git"
+        git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+        cicd.git("remote", "add", "origin", str(remote))
+        place = {**({"branch": "docs"} if to != "bucket" else {}),
+                 **({"bucket": "s3://sites", "endpoint": store.endpoint}
+                    if to != "branch" else {})}
+        cicd.script("state.sh", """\
+printf -- '---\\nname: A\\ndescription: B.\\n---\\nDoes a thing.\\n' > "$1/a.md"
+""")
+        cicd.config({"title": "tools", "packages": [
+            {"name": "tool", "summary": "Does a thing."}],
+            **(place if name == "publish-docs" else {
+                "branch": "elsewhere", "state": {
+                    "tools": [{"name": "t", "command": ["./state.sh"]}],
+                    **place}})})
+        cicd.take({"jobs": {}, "include": [{
+            "path": f"{INSTALL_DIR}/jobs.json",
+            "jobs": {name: {"secrets": granted}}}]})
+        head = cicd.commit()
+        cicd.git("push", "-q", "origin", "main")
+        result = subprocess.run(
+            [sys.executable, f"{CICD_DIR}/git-cicd", "run-job", name,
+             "--setup", "--trigger=merge", "--target=main", "--source=main",
+             f"--base={head}", f"--head={head}"],
+            cwd=cicd.path, capture_output=True, text=True, env={
+                **os.environ, **store.env, "CICD_WRITE_TOKEN": "a-token",
+                "PATH": os.pathsep.join([os.path.dirname(sys.executable),
+                                         os.environ["PATH"]])})
+        said = result.stdout + result.stderr
+        for secret in BUCKET:
+            assert store.env[secret] not in said
+        return result.returncode, said, {
+            *(["branch"] if git(remote, "branch", "--list", "docs") else []),
+            *(["bucket"] if "/sites/index.html" in store.objects else [])}
+    return run
+
+
+@pytest.mark.parametrize("name", ["publish-docs", "publish-state"])
+@pytest.mark.parametrize("to", GRANTS)
+def test_a_line_grants_what_the_destinations_need(cicd, run_taken, name, to):
+    """docs/publishing.md, "In CI"."""
+    code, said, places = run_taken(name, to, GRANTS[to])
+    assert code == 0, said
+    assert places == ({"branch", "bucket"} if to == "both" else {to})
+    assert "is not set" not in said
+    assert cicd.cicd("generate").returncode == 0
+    for path in (cicd.path / ".github/workflows").iterdir():
+        text = path.read_text()
+        for secret in GRANTS["both"]:
+            assert (f"secrets.{secret} " in text) == (secret in GRANTS[to])
+
+
+@pytest.mark.parametrize("granted,places,missing", [
+    (["CICD_WRITE_TOKEN"], {"branch"}, "not set: DOCS_BUCKET_KEY_ID, "
+     "DOCS_BUCKET_SECRET"),
+    (BUCKET, {"bucket"}, "CICD_WRITE_TOKEN is not set"),
+    (["CICD_WRITE_TOKEN", "DOCS_BUCKET_KEY_ID"], {"branch"},
+     "not set: DOCS_BUCKET_SECRET")])
+def test_a_secret_the_line_does_not_grant_is_named_with_the_line(
+        run_taken, granted, places, missing):
+    """It is in the environment all the same: the job is not given it."""
+    code, said, published = run_taken("publish-docs", "both", granted)
+    assert code == 1 and published == places, said
+    assert f"{missing} (a git-cicd job gets only the secrets that its " \
+        "include line grants" in said
 
 
 @pytest.mark.parametrize("limit,changed,needed", [

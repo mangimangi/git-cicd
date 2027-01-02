@@ -286,6 +286,7 @@ def test_a_job_with_every_field(repo, tmp_path):
                 "setup": "ci/setup.sh", "steps": [["ci/a.sh", "x y"]],
                 "secrets": ["CICD_READ_TOKEN"], "local": False,
                 "secrets_optional_locally": ["CICD_READ_TOKEN"],
+                "secrets_optional": ["CICD_READ_TOKEN"],
                 "blocking": False,
                 "inputs": {"to": {"required": True, "description": "a <b> | *c*"},
                            "bare": {}}},
@@ -297,6 +298,7 @@ def test_a_job_with_every_field(repo, tmp_path):
     for row in ("| In a local check | no: the job is the runner's |",
                 "| Paths | `a\\|b/**` |",
                 "| Secrets it can do without locally | `CICD_READ_TOKEN` |",
+                "| Secrets an include line may leave out | `CICD_READ_TOKEN` |",
                 "| Setup | `ci/setup.sh` |", "| Step | `ci/a.sh 'x y'` |",
                 "| Input | `to`: a &lt;b> \\| \\*c\\*; required |", "| Input | `bare` |",
                 "| Blocking | no: its failure does not fail the verdict |"):

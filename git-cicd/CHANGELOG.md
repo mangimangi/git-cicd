@@ -2,6 +2,11 @@
 
 Releases of git-cicd. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.38.0] - 2027-01-02
+
+### Added
+- `secrets_optional`, an optional setting of a job: those of its `secrets` that an include line may leave out. A job taken from a file by a line that does not grant such a secret runs as if it did not declare it; every other secret must still be granted, as before. It is for the jobs a package ships: [Taking jobs from a file](docs/include.md#the-limit) has an example. An older git-cicd refuses a file that has it. There is nothing to do (gt-f145)
+
 ## [0.37.0] - 2027-01-02
 
 ### Removed
