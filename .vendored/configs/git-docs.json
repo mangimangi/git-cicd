@@ -26,6 +26,8 @@
       "version_file": "git-cicd/VERSION",
       "schemas": [
         "git-cicd/templates/config.schema",
+        "git-cicd/templates/jobs.schema",
+        "git-cicd/templates/policy.schema",
         "git-cicd/templates/workspace.schema",
         "git-cicd/templates/requires.schema"
       ],
@@ -61,7 +63,8 @@
       "version_file": "git-vendored/VERSION",
       "schemas": [
         "git-vendored/templates/config.schema",
-        "git-vendored/templates/install.schema"
+        "git-vendored/templates/install.schema",
+        "git-vendored/templates/vendors.schema"
       ],
       "commands": [
         ["git-vendored/templates/install", "docs"],
@@ -90,6 +93,7 @@
       "version_file": "git-semver/VERSION",
       "schemas": [
         "git-semver/templates/config.schema",
+        "git-semver/templates/components.schema",
         "git-semver/templates/labels.schema"
       ],
       "commands": [
@@ -133,7 +137,17 @@
   "license": "LICENSE",
   "out": "_site",
   "branch": "docs",
+  "links": [{"label": "Repository state", "url": "state/"}],
   "state": {
-    "tools": [{"name": "tracker", "command": ["ci/state.sh"]}]
+    "tools": [
+      {"name": "git-cicd", "command": ["git-cicd/git-cicd", "state"]},
+      {"name": "git-vendored", "command": ["git-vendored/templates/install", "state"]},
+      {"name": "git-semver", "command": ["git-semver/git-semver", "state"]},
+      {"name": "git-docs", "command": ["git-docs/git-docs", "state"]},
+      {"name": "tracker", "command": ["ci/state.sh"]}
+    ],
+    "branch": "docs",
+    "directory": "state",
+    "links": [{"label": "Reference", "url": "../"}]
   }
 }

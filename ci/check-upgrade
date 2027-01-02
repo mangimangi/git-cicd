@@ -131,42 +131,23 @@ RELEASE_BRANCH = "check-upgrade-release"
 # test).
 LOCAL_BRANCH = "check-upgrade-local"
 
-# The jobs a package ships for a repository's git-cicd config to include, as
-# a real repository does, each with the limit this repository's own config
-# (or, for a workspace's jobs, the package's docs) gives it: git-vendored's
-# update-vendored (CICD_WRITE_TOKEN and CICD_READ_TOKEN), remove-vendored
-# (CICD_WRITE_TOKEN) and update-vendored-workspace (CICD_READ_TOKEN and
-# CICD_WRITE_TOKEN), git-semver's check-version and release
-# (CICD_WRITE_TOKEN), git-cicd's check-host (CICD_READ_TOKEN) and git-docs's
-# publish-docs (CICD_WRITE_TOKEN). So every
-# upgrade takes jobs from the job files of the packages it has, and generate and
-# verify prove them after each install all, whatever order the installer took
-# the packages in.
-SHIPPED_JOBS = {
-    ".vendored/pkg/git-vendored/jobs.json": {
-        "update-vendored": {"secrets": ["CICD_WRITE_TOKEN",
-                                        "CICD_READ_TOKEN"]},
-        "remove-vendored": {"secrets": ["CICD_WRITE_TOKEN"]},
-        "update-vendored-workspace": {"secrets": ["CICD_READ_TOKEN",
-                                                  "CICD_WRITE_TOKEN"]},
-    },
-    ".vendored/pkg/git-cicd/jobs.json": {
-        "check-host": {"secrets": ["CICD_READ_TOKEN"]},
-    },
-    ".vendored/pkg/git-semver/jobs.json": {
-        "check-version": {"secrets": ["CICD_WRITE_TOKEN"]},
-        "release": {"secrets": ["CICD_WRITE_TOKEN"]},
-    },
-    ".vendored/pkg/git-docs/jobs.json": {
-        "publish-docs": {"secrets": ["CICD_WRITE_TOKEN"]},
-    },
-}
+
+def jobs_file(tool):
+    """Where an install puts the jobs a package ships."""
+    return f".vendored/pkg/{tool}/jobs.json"
 
 
-def jobs_of(tool):
-    """The include line that takes a package's shipped jobs."""
-    path = f".vendored/pkg/{tool}/jobs.json"
-    return {"path": path, "jobs": SHIPPED_JOBS[path]}
+def jobs_of(repo, tool):
+    """The include line of a repository's git-cicd config that takes every job
+    the installed package ships, each with the secrets it declares. So a
+    baseline takes what its release has, and generate and verify prove those
+    jobs after each install all, whatever order the installer took the
+    packages in."""
+    path = jobs_file(tool)
+    shipped = json.loads((Path(repo) / path).read_text())["jobs"]
+    return {"path": path, "jobs": {
+        name: {"secrets": job.get("secrets", [])}
+        for name, job in shipped.items()}}
 
 
 # No token value is ever printed: each is removed from all output. No token
@@ -841,7 +822,7 @@ class Baseline:
                           "config\nexit 0\n")
         script.chmod(0o755)
         triggers = ", ".join(job["on"][0] for job in GIT_CICD_JOBS.values())
-        include = [jobs_of(tool) for tool in self.has]
+        include = [jobs_of(self.repo, tool) for tool in self.has]
         shipped = "".join(f", including {', '.join(line['jobs'])} of "
                           f"{line['path']}" for line in include)
         self.say(f"write a git-cicd config with a job on {triggers}"
@@ -878,7 +859,8 @@ class Baseline:
             self.has.append(tool)
             path = self.repo / ".vendored/configs/git-cicd.json"
             include = json_object(path.read_text())["include"]
-            self.extend_config("git-cicd", include=[*include, jobs_of(tool)])
+            self.extend_config("git-cicd", include=[
+                *include, jobs_of(self.repo, tool)])
             self.run("git-cicd", self.python(self.tool_path("git-cicd"))
                      + ["generate"], what="git-cicd generate failed")
             self.commit(f"{PROG}: take the jobs of {tool}")
@@ -970,7 +952,7 @@ class Baseline:
         base, head = commits[0][0], commits[-1][1]
         changed = [path for path in self.git("diff", "--name-only", base,
                                              head).split()
-                   if path in SHIPPED_JOBS]
+                   if path in map(jobs_file, TOOLS)]
         if not changed:
             return
         cicd = self.python(self.tool_path("git-cicd"))

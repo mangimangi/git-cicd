@@ -26,6 +26,14 @@
       "to": ".vendored/pkg/git-semver/templates/config.schema"
     },
     {
+      "from": "templates/components.schema",
+      "to": ".vendored/pkg/git-semver/templates/components.schema"
+    },
+    {
+      "from": "templates/components.view.json",
+      "to": ".vendored/pkg/git-semver/templates/components.view.json"
+    },
+    {
       "from": "templates/jobs.json",
       "to": ".vendored/pkg/git-semver/jobs.json"
     },

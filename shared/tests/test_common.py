@@ -1,6 +1,7 @@
 """What each shared helper does."""
 
 import argparse
+import json
 import os
 import subprocess
 
@@ -196,6 +197,32 @@ def test_write_document(tmp_path):
             b"---\nname: N\ndescription: D.\n---\n# N\n\n## A\n\ntext\n")
     with pytest.raises(OSError):
         common.write_document(tmp_path / "a/b/s.md", "s", "N", "D.", "")
+
+
+def test_write_state(tmp_path):
+    templates, out = tmp_path / "templates", tmp_path / "a/b"
+    templates.mkdir()
+    shipped = ["config.schema", "jobs.schema", "jobs.view.json"]
+    for name in [*shipped, "other.schema"]:
+        (templates / name).write_text(f"the text of {name}\n")
+    common.write_state(out, {"a": [1]}, templates)
+    assert sorted(p.name for p in out.iterdir()) == [
+        "config.json", "config.schema"]
+    assert json.loads((out / "config.json").read_text()) == {"a": [1]}
+    for records in ([{"id": "x\ny"}, {"id": "\u00e9"}], []):
+        common.write_state(out, {}, templates, jobs=records)
+        assert sorted(p.name for p in out.iterdir()) == [
+            "config.json", "config.schema", "jobs.records", "jobs.schema",
+            "jobs.view.json"]
+        data, = (out / "jobs.records").iterdir()
+        assert data.name == "jobs.jsonl"
+        assert [*map(json.loads, data.read_text().splitlines())] == records
+    for name in shipped:
+        assert (out / name).read_text() == f"the text of {name}\n"
+    with pytest.raises(OSError):
+        common.write_state(templates / "config.schema", {}, templates)
+    with pytest.raises(OSError):    # a file the package did not install
+        common.write_state(out, {}, templates, gone=[])
 
 
 @pytest.mark.parametrize("text,code", [

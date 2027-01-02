@@ -1,0 +1,4 @@
+{
+  "id": "name",
+  "columns": ["name", "version", "version_file"]
+}

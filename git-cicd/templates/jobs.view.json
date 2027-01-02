@@ -1,0 +1,6 @@
+{
+  "id": "name",
+  "columns": ["name", "source", "on", "branches", "paths", "secrets"],
+  "filters": ["source", "on", "manual", "blocking", "local"],
+  "links": [{"field": "source", "to": "vendors"}]
+}

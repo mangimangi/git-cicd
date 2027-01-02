@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "The record of a vendor",
+  "description": "A tool that git-vendored has installed in the repository, as `.vendored/install state` hands it over from .vendored/manifests/.",
+  "type": "object",
+  "required": ["name", "repo", "allowed", "generates"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string", "description": "The name it is registered under."},
+    "version": {"type": "string", "description": "The version that is installed. An install of an unreleased commit has the name of what was asked for."},
+    "repo": {"type": "string", "description": "The repository it is installed from: owner/name, or an address git can fetch, shown without its credentials."},
+    "package": {"type": "string", "description": "Its package, when that repository holds several."},
+    "commit": {"type": "string", "description": "The commit of the installed version."},
+    "allowed": {"type": "array", "items": {"type": "string"}, "description": "Patterns of the files outside its own directory that the vendor may write. The repository may edit them too."},
+    "generates": {"type": "array", "items": {"type": "string"}, "description": "Patterns of the files its own command writes, again after each install, update and removal."}
+  }
+}

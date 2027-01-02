@@ -37,7 +37,7 @@ a repository is removed by the next update without a branch of its own where the
 | `<package>/` | `README.md`, `docs/`, `CHANGELOG.md`, `VERSION`, `install.json`, `tests/`, and where it has them `git-host.requires.json` and `tests/bats/` |
 | `git-cicd/git-cicd` | the tool: the core, which names no platform |
 | `git-cicd/runners/`, `git-cicd/facts/` | its own adapters: a file for each runner, with its workflow templates, and for each host how its settings are read (`git-cicd/docs/platforms.md`) |
-| `git-cicd/templates/` | the schemas and shipped job |
+| `git-cicd/templates/` | the schemas, the views of its state's records and the shipped job |
 | `git-vendored/templates/` | what it ships: the commands, the schema of `install.json`, the jobs and their scripts |
 | `git-semver/git-semver` | the tool |
 | `git-docs/git-docs` | the tool: the site's build and publish |
