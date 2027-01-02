@@ -76,13 +76,10 @@ version checked) and `test_config_is_valid_and_workflows_match` (the installed g
 `ci/check-upgrade --local` with this change, and `ci/check-installed-tools.sh`:
 
 - The baseline `released` passes, and so do the tests that read the installed tools with this commit installed.
-- **The baseline `previous` fails, and it does on `main` (576b08a) too**: `git-cicd generate` of 0.37.0 refuses the
-  `secrets_optional` in the jobs file of git-docs 0.15.0, which needs git-cicd 0.38.0, as its changelog says. Each package
-  is one release back by itself, and these two do not go together. It is not a job the baseline does not ship, so the
-  rule above does not settle it, and it ends when both packages have had a next release, as this unit gives them.
-  **The pull request is red in `check-upgrade` until the owner decides**: `"git-docs": "none"` in that baseline of
-  `ci/check-upgrade.baselines.json` makes it pass, and proves less. It was not changed here, since a check is not made to
-  prove less without the owner. With a baselines file that has it, `previous` passes.
+- The baseline `previous` passes too, since `gt-fa80` (#316), merged here in 07354dc. Before it, each package started one
+  release back by itself, and `git-cicd generate` of 0.37.0 refused the `secrets_optional` in the jobs file of git-docs
+  0.15.0, which needs git-cicd 0.38.0. That made pull request #315 red (`gt-7ba1.6`). Now the packages start at releases
+  that stood together, here git-cicd 0.38.0 with git-docs 0.15.0, and the baselines file needed no `"git-docs": "none"`.
 
 ## What is new, and what for
 
