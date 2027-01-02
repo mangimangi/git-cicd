@@ -11,12 +11,13 @@ Usage:
                               [--allow-labelled]
     python3 .vendored/install docs <directory>
     python3 .vendored/install install-doc <install.json> <directory>
+    python3 .vendored/install state <directory>
     python3 .vendored/install check-vendor-contract <url|owner/repo>
                               [--version <version>]
 
-    The last three install nothing: they write git-vendored's own documents,
-    and check a vendor as an install would read it (the section "Commands that
-    install nothing").
+    The last four install nothing: they write git-vendored's own documents and
+    what is installed here, and check a vendor as an install would read it (the
+    section "Commands that install nothing").
 
     A vendor is named by a URL git can fetch (https://, ssh://,
     git@host:path, file://) or the owner/repo shorthand (a repository
@@ -324,6 +325,12 @@ HELP_EXIT = {
         (0, "the document was written"),
         (2, "the command line is wrong, FILE is no install.json, or the "
             "document cannot be written")],
+    "state": [
+        (0, "the files were written"),
+        (1, "a registry cannot be read"),
+        (2, "the command line is wrong, it is run outside a git repository, "
+            "git-vendored's config cannot be read, or the files cannot be "
+            "written")],
     "check-vendor-contract": [
         (0, "every check passed"),
         (1, "a check failed"),
@@ -367,6 +374,13 @@ def help_epilog(command="install"):
         "install-doc": [
             ("FILE", "read. The vendor is named by the directory that holds "
                      "it"), written],
+        "state": [
+            (OWN_CONFIG, "git-vendored's config, read when it is there"),
+            (".vendored/manifests/<vendor>.{registry,version,commit}",
+             "where each vendor is from, and what is installed of it: read"),
+            ("DIRECTORY", "written: config.json and config.schema, and the "
+             "files of the kind vendors; made when it is not there, and a "
+             "file of the same name is replaced")],
         "check-vendor-contract": [
             ("(none in this repository)",
              "the vendor's tags, and its install.json "
@@ -379,9 +393,10 @@ def help_epilog(command="install"):
 def argument_parser():
     """The parser of install's command line."""
     parser = argparse.ArgumentParser(
-        description="Install or update vendored tools. Three more commands "
+        description="Install or update vendored tools. Four more commands "
                     "install nothing and have a --help of their own: `install "
                     "docs` and `install install-doc` write documents, "
+                    "`install state` writes what is installed, "
                     "`install check-vendor-contract` checks a vendor.",
         epilog=help_epilog(),
         formatter_class=common.HelpFormatter,
@@ -1921,15 +1936,19 @@ def install_json_path(package=None):
     return f"{package}/{INSTALL_JSON}" if package else INSTALL_JSON
 
 
-def install_schema():
-    """The JSON Schema of install.json: beside this file in a checkout, under
-    pkg/git-vendored/ in an install."""
+def own_schemas():
+    """The directory of git-vendored's schemas: this file's in a checkout,
+    pkg/git-vendored/ beside it in an install."""
     here = os.path.dirname(os.path.realpath(__file__))
-    path = os.path.join(here, "install.schema")
-    if not os.path.isfile(path):
-        path = os.path.join(here, "pkg", GIT_VENDORED, "install.schema")
+    return here if os.path.isfile(os.path.join(here, "install.schema")) \
+        else os.path.join(here, "pkg", GIT_VENDORED)
+
+
+def install_schema():
+    """The JSON Schema of install.json."""
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(os.path.join(own_schemas(), "install.schema"),
+                  encoding="utf-8") as f:
             return json.load(f)
     except OSError as e:
         say("error", f"git-vendored's own install is not whole: {e}")
@@ -3150,9 +3169,9 @@ def create_pull_request(results, base, skipped=None, regen_failure=None):
 
 # ── Commands that install nothing ─────────────────────────────────────────
 #
-# `install <command> ...`: the documents of git-vendored, and the check of a
-# vendor. They change nothing in the repository they are run in, and the two
-# that write documents read no token and no network.
+# `install <command> ...`: the documents of git-vendored, what is installed
+# here, and the check of a vendor. They change nothing in the repository they
+# are run in, and all but the check read no token and no network.
 #
 # They stay out of the handover's way. One is meant only by the first argument,
 # where a run that is handed over has `all`, git-vendored's name or its address
@@ -3374,6 +3393,36 @@ def check_steps(repo, package, version, check):
                               if kind == about), held=held)
 
 
+def vendor_record(name, registry):
+    """An installed vendor as the kind `vendors` has it (vendors.schema). What
+    is not known of it is left out."""
+    record = {
+        "name": name, "version": read_manifest_version(name),
+        "repo": common.shown_url(registry.get("repo", "")),
+        "package": registry.get("package"),
+        "commit": read_manifest_commit(name),
+        "allowed": registry.get("allowed", []),
+        "generates": (registry.get("generates") or {}).get("paths", [])}
+    return {key: value for key, value in record.items() if value is not None}
+
+
+def write_own_state(directory):
+    """Write git-vendored's config here, {} without one as an install takes it,
+    and a record of each vendor that is installed."""
+    directory = os.path.abspath(directory)
+    os.chdir(common.repo_root())    # where an install is run
+    try:
+        config = common.read_config(OWN_CONFIG) \
+            if os.path.lexists(OWN_CONFIG) else {}
+        common.write_state(directory, config, own_schemas(), vendors=[
+            vendor_record(*vendor) for vendor in registered_vendors().items()])
+    except common.ConfigError as e:
+        raise UsageError(str(e)) from None
+    except OSError as e:
+        raise UsageError("cannot write the state: "
+                         f"{e.filename}: {e.strerror}") from None
+
+
 _DIRECTORY = {"directory": {"metavar": "DIRECTORY",
                             "help": "where the document is written"}}
 # name -> (what does it, its --help's first lines, its arguments)
@@ -3392,6 +3441,14 @@ INSTALLS_NOTHING = {
         "description at its start; the same input gives the same bytes.",
         {"file": {"metavar": "FILE", "help": "a vendor's install.json"},
          **_DIRECTORY}),
+    "state": (
+        write_own_state,
+        "Write what git-vendored has installed in this repository, for a site "
+        "of how the repository is set up: its config with the schema, and "
+        "each vendor with its version, where it is from and what it may "
+        "write. Reads files of the repository only.",
+        {"directory": {"metavar": "DIRECTORY",
+                       "help": "where the files are written"}}),
     "check-vendor-contract": (
         check_vendor_contract,
         "Check whether a vendor can be installed: it has a version tag, and "

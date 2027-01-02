@@ -2,6 +2,7 @@
 .vendored/install
 .vendored/pkg/git-vendored/LICENSE
 .vendored/pkg/git-vendored/common.py
+.vendored/pkg/git-vendored/config.schema
 .vendored/pkg/git-vendored/git-host.requires.json
 .vendored/pkg/git-vendored/hosts/github.com.py
 .vendored/pkg/git-vendored/install.schema
@@ -10,4 +11,6 @@
 .vendored/pkg/git-vendored/runners/github-actions.py
 .vendored/pkg/git-vendored/update-vendored-workspace
 .vendored/pkg/git-vendored/update-vendored.sh
+.vendored/pkg/git-vendored/vendors.schema
+.vendored/pkg/git-vendored/vendors.view.json
 .vendored/remove

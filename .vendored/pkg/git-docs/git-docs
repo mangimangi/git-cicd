@@ -17,6 +17,7 @@ Subcommands:
   publish-state build that site and put it in a branch of origin or a bucket
   check-config  check a config against its JSON Schema
   docs          write git-docs's own reference, as Markdown
+  state         write git-docs's settings here, for the site of build-state
 """
 
 import argparse
@@ -2465,6 +2466,10 @@ HELP_FILES = {
         ("<file>", "the config, as JSON; - is standard input")],
     "docs": [("DIRECTORY", "written: <slug>.md for each document, made when "
               "it is not there; a document of the same name is replaced")],
+    "state": [
+        (CONFIG_PATH, "the config, read"),
+        ("DIRECTORY", "written: config.json and config.schema, made when it "
+         "is not there; a file of the same name is replaced")],
 }
 HELP_EXIT = {
     "git-docs": [(0, "the site was written, or published (or nothing had "
@@ -2521,6 +2526,9 @@ HELP_EXIT = {
          "wrong")],
     "docs": [(0, "the documents were written"),
              (2, "they cannot be written, or the command line is wrong")],
+    "state": [(0, "the files were written"),
+              (2, "the config cannot be read or is not JSON, the files cannot "
+               "be written, or the command line is wrong")],
 }
 
 
@@ -2557,6 +2565,19 @@ def cmd_docs(args, root):
     except OSError as e:
         path = os.path.join(args.directory, f"{slug}.md")
         raise UsageError(f"cannot write {path}: {e.strerror}") from None
+    return 0
+
+
+def cmd_state(args, root):
+    """Hand over the config as it is: build-state compares it with its schema
+    and shows what is wrong, which a refusal here would hide."""
+    config = common.read_config(os.path.join(root, CONFIG_PATH))
+    try:
+        common.write_state(args.directory, config,
+                           common.own_templates(__file__))
+    except OSError as e:
+        raise UsageError("cannot write the state: "
+                         f"{e.filename}: {e.strerror}") from None
     return 0
 
 
@@ -2645,6 +2666,15 @@ def build_parser():
         formatter_class=HelpFormatter)
     r.set_defaults(func=cmd_docs, outside_repo=True)
     r.add_argument("directory", metavar="DIRECTORY")
+    u = commands.add_parser(
+        "state", help="write git-docs's settings in this repository",
+        description="Write git-docs's config in this repository and its "
+        "schema, as build-state takes them from a tool's command. Reads files "
+        "of the repository only.",
+        epilog=help_epilog("state", HELP_FILES, HELP_EXIT),
+        formatter_class=HelpFormatter)
+    u.set_defaults(func=cmd_state)
+    u.add_argument("directory", metavar="DIRECTORY")
     return parser
 
 
