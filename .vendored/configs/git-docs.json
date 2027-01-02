@@ -124,6 +124,7 @@
       "documents": [
         "git-docs/README.md",
         "git-docs/docs/site.md",
+        "git-docs/docs/state.md",
         "git-docs/docs/publishing.md"
       ]
     }

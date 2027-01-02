@@ -2,6 +2,12 @@
 
 Releases of git-docs. Each entry is written by `git-semver bump` in the pull request that raises the version; merging it into `main` tags and publishes that version.
 
+## [0.12.0] - 2027-01-02
+
+### Added
+- **`git-docs build-state`** writes a second site, "Repository state": how the repository uses its tools. Each tool has a command that hands over Markdown documents, its config with the schema, or both; the config becomes a page with each setting's value, meaning and whether it is the default. [docs/state.md](docs/state.md) says how to write such a command (gt-1cb2)
+- **`state`, an optional setting**: the `tools` of that site, each with a `name` and a `command`, and the directory it is written to, `out` (default `_state`). An older git-docs refuses a config that has it: update git-docs first. Without it there is nothing to do, and `build` and `publish` are as before (gt-1cb2)
+
 ## [0.11.0] - 2027-01-01
 
 ### Added
