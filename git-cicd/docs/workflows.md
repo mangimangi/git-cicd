@@ -53,8 +53,9 @@ A local `git-cicd check` runs the needed jobs one after another, whatever `runne
 ## Branch filters
 
 The Open and Merge workflows start only for the branches their jobs name: the union of the `branches` of every job with
-that trigger. A pull request into another branch starts nothing at all ([no run and no
-status](report.md#the-status-to-wait-on)).
+that trigger. With [`runner_branches`](../templates/config.schema#/properties/runner_branches) they start for its branches
+instead, unless it lists every branch the jobs name. A pull request into another branch starts nothing at all ([no run
+and no status](report.md#the-status-to-wait-on)).
 
 GitHub reads some patterns differently. One that holds `?`, `+`, `[`, `]`, `!`, `\`, `***` or a `**/` segment cannot
 be passed on, so the workflow then starts for every branch, and `generate` says which pattern is the cause. git-cicd

@@ -893,6 +893,63 @@ def test_open_filter_change_fails_verify(tool_repo):
     assert tool_repo.run("verify").returncode == 1
 
 
+@pytest.mark.parametrize("jobs, runner, opened", [
+    (["**"], ["main"], "['main']"),
+    (["**"], ["main", "release/*"], "['main', 'release/*']"),
+    (["main", "dev"], ["main"], "['main']"),
+    (["main"], ["main", "dev"], "['main']"),   # no run for dev: no job is
+    (["main"], ["m*"], "['m*']"),
+    (["v?"], ["main"], "['main']"),
+    (["main"], ["**"], None)])
+def test_the_filters_are_runner_branches(tool_repo, jobs, runner, opened):
+    """On Open and Merge: never a branch outside the setting, and never fewer
+    than the jobs run for."""
+    config = open_config(jobs, extra={"m": {
+        "on": ["merge"], "branches": jobs, "steps": ["ci/bump.sh"]}})
+    tool_repo.config(dict(config, runner_branches=runner))
+    result = tool_repo.run("generate")
+    assert result.returncode == 0, result.stderr
+    assert "note:" not in result.stdout
+    assert open_on((tool_repo.path / WORKFLOW).read_text()) == OPEN_EVENT + (
+        f"    branches: {opened}\n" if opened else "")
+    assert merge_trigger((tool_repo.path / MERGE).read_text()) == (
+        opened or "['**']")
+
+
+def test_runner_branches_a_filter_reads_otherwise_fall_back(tool_repo):
+    tool_repo.config(dict(open_config(["**"]), runner_branches=["v?"]))
+    result = tool_repo.run("generate")
+    assert open_on((tool_repo.path / WORKFLOW).read_text()) == OPEN_EVENT
+    assert "pattern 'v?' of runner_branches means something else" in \
+        result.stdout
+
+
+def test_runner_branches_that_cannot_be_written_are_refused(tool_repo):
+    tool_repo.config(dict(open_config(["**"]), runner_branches=["a${{b"]))
+    result = tool_repo.run("validate")
+    assert result.returncode == 2
+    assert ("runner_branches: branches pattern 'a${{b' contains ${{ or a "
+            "control character") in result.stderr
+
+
+def test_validate_says_that_a_change_of_runner_branches_needs_generate(
+        tool_repo):
+    """It says so and refuses nothing; verify fails."""
+    config = open_config(["**"])
+    generate(tool_repo, config)
+    tool_repo.git("add", "-A")
+    assert tool_repo.run("validate").stdout == "config ok: 1 job\n"
+    tool_repo.config(dict(config, runner_branches=["main"]))
+    result = tool_repo.run("validate")
+    assert result.returncode == 0
+    assert result.stdout == (
+        "config ok: 1 job\nworkflows do not match config: run "
+        f"{TOOL} generate\n")
+    assert tool_repo.run("verify").returncode == 1
+    generate(tool_repo, dict(config, runner_branches=["main"]))
+    assert tool_repo.run("validate").stdout == "config ok: 1 job\n"
+
+
 def test_no_open_job_no_open_file(tool_repo):
     """Without a job on open no branch is named, so the Open workflow is
     not generated; a file left from before is removed and fails verify

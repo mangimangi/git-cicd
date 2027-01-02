@@ -10,8 +10,8 @@ no job's own check is a thing to require: a job that is not needed, or that shar
   verdict line as its description, failed jobs first.
 - It is never green for a run that was cancelled, replaced or died. It stays pending, or fails.
 - Before the runner has created the run there is no status yet: treat an absent one like a pending one.
-- **A pull request into a branch no `open` job names gets no run and no status.** A tool that waits must first know
-  whether a job names the target; `git-cicd decide` answers that offline.
+- **A pull request into a branch the [Open workflow does not start for](workflows.md#branch-filters) gets no run and no
+  status.** A tool that waits must first know whether it does; `git-cicd decide` answers that offline.
 
 On `merge`, `cron` and manual runs the status is on the commit the run is for; on `cron`, on the head of each branch.
 One exception: when that commit is the head of an open pull request, the pull request's own run owns the status, and
